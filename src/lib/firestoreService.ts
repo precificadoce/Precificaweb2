@@ -1,0 +1,464 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import type {
+  BusinessSettings,
+  Ingredient,
+  Quote,
+  QuoteItem,
+  Recipe,
+  RecipeItem,
+} from '../types/models';
+import { db } from './firebase';
+import { handleFirestoreError, OperationType } from './firebaseErrors';
+import { calculateGasCostPerMinute } from './pricing';
+
+function clamp(value: number, min: number, max: number): number {
+  const num = Number.isFinite(value) ? value : min;
+  return Math.max(min, Math.min(max, num));
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.round(clamp(value, min, max));
+}
+
+export async function saveBusinessSettings(
+  uid: string,
+  settings: BusinessSettings,
+  existsInFirestore: boolean,
+): Promise<void> {
+  const path = `users/${uid}/settings/business`;
+  const ref = doc(db, 'users', uid, 'settings', 'business');
+
+  const safeTemp = clampInt(settings.defaultOvenTempCelsius, 100, 320);
+  const safeGrams = clamp(settings.gasGramsPer30MinAt180, 50, 600);
+  const safeCylinderPrice = Math.max(0, settings.gasCylinderPrice || 0);
+  const safeHourlyRate = Math.max(0, settings.hourlyRate || 0);
+
+  const normalized: BusinessSettings = {
+    ...settings,
+    userId: uid,
+    businessName: settings.businessName.trim() || 'Minha Confeitaria',
+    hourlyRate: safeHourlyRate,
+    gasCylinderPrice: safeCylinderPrice,
+    gasGramsPer30MinAt180: safeGrams,
+    defaultOvenTempCelsius: safeTemp,
+    defaultOverheadPercent: clamp(settings.defaultOverheadPercent, 0, 200),
+    defaultProfitMarkupPercent: clamp(settings.defaultProfitMarkupPercent, 0, 500),
+    defaultCardFeePercent: clamp(settings.defaultCardFeePercent, 0, 50),
+    productCategories: settings.productCategories.map((c) => c.trim()).filter(Boolean),
+    ingredientCategories: settings.ingredientCategories.map((c) => c.trim()).filter(Boolean),
+    gasCostPerMinute: 0,
+  };
+  normalized.gasCostPerMinute = calculateGasCostPerMinute(normalized, safeTemp);
+
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    businessName: normalized.businessName,
+    hourlyRate: normalized.hourlyRate,
+    gasCostPerMinute: normalized.gasCostPerMinute,
+    gasCylinderType: normalized.gasCylinderType,
+    gasCylinderPrice: normalized.gasCylinderPrice,
+    gasGramsPer30MinAt180: normalized.gasGramsPer30MinAt180,
+    defaultOvenTempCelsius: normalized.defaultOvenTempCelsius,
+    defaultOverheadPercent: normalized.defaultOverheadPercent,
+    defaultProfitMarkupPercent: normalized.defaultProfitMarkupPercent,
+    defaultCardFeePercent: normalized.defaultCardFeePercent,
+    themeMode: normalized.themeMode,
+    productCategories: normalized.productCategories,
+    ingredientCategories: normalized.ingredientCategories,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existsInFirestore) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, existsInFirestore ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function createIngredient(
+  uid: string,
+  data: Omit<Ingredient, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/ingredients`;
+  try {
+    const docRef = await addDoc(collection(db, 'users', uid, 'ingredients'), {
+      userId: uid,
+      name: data.name.trim(),
+      category: data.category.trim() || 'Outros',
+      packageQuantity: Math.max(0.0001, data.packageQuantity),
+      packageUnit: data.packageUnit,
+      packagePrice: Math.max(0, data.packagePrice),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateIngredient(
+  uid: string,
+  id: string,
+  data: Omit<Ingredient, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  const path = `users/${uid}/ingredients/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'ingredients', id), {
+      userId: uid,
+      name: data.name.trim(),
+      category: data.category.trim() || 'Outros',
+      packageQuantity: Math.max(0.0001, data.packageQuantity),
+      packageUnit: data.packageUnit,
+      packagePrice: Math.max(0, data.packagePrice),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteIngredient(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/ingredients/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'ingredients', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createRecipe(
+  uid: string,
+  data: Omit<Recipe, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/recipes`;
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    name: data.name.trim(),
+    category: data.category.trim() || 'Bolos',
+    yieldQuantity: clamp(data.yieldQuantity, 1, 100000),
+    yieldUnit: data.yieldUnit.trim() || 'un',
+    prepTimeMinutes: Math.max(0, Math.round(data.prepTimeMinutes)),
+    gasMinutes: Math.max(0, Math.round(data.gasMinutes)),
+    ovenTempCelsius: clampInt(data.ovenTempCelsius, 100, 320),
+    packagingCost: Math.max(0, data.packagingCost),
+    wastePercent: clamp(data.wastePercent, 0, 100),
+    overheadPercent: clamp(data.overheadPercent, 0, 200),
+    profitMarkupPercent: clamp(data.profitMarkupPercent, 0, 500),
+    cardFeePercent: clamp(data.cardFeePercent, 0, 50),
+    notes: data.notes ?? '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (data.photoPath && data.photoPath.trim()) {
+    payload.photoPath = data.photoPath.trim();
+  }
+
+  try {
+    const docRef = await addDoc(collection(db, 'users', uid, 'recipes'), payload);
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRecipe(
+  uid: string,
+  id: string,
+  data: Omit<Recipe, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  const path = `users/${uid}/recipes/${id}`;
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    name: data.name.trim(),
+    category: data.category.trim() || 'Bolos',
+    yieldQuantity: clamp(data.yieldQuantity, 1, 100000),
+    yieldUnit: data.yieldUnit.trim() || 'un',
+    prepTimeMinutes: Math.max(0, Math.round(data.prepTimeMinutes)),
+    gasMinutes: Math.max(0, Math.round(data.gasMinutes)),
+    ovenTempCelsius: clampInt(data.ovenTempCelsius, 100, 320),
+    packagingCost: Math.max(0, data.packagingCost),
+    wastePercent: clamp(data.wastePercent, 0, 100),
+    overheadPercent: clamp(data.overheadPercent, 0, 200),
+    profitMarkupPercent: clamp(data.profitMarkupPercent, 0, 500),
+    cardFeePercent: clamp(data.cardFeePercent, 0, 50),
+    notes: data.notes ?? '',
+    updatedAt: serverTimestamp(),
+  };
+  if (data.photoPath && data.photoPath.trim()) {
+    payload.photoPath = data.photoPath.trim();
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'recipes', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function duplicateRecipe(
+  uid: string,
+  source: Recipe,
+  sourceItems: RecipeItem[],
+): Promise<string> {
+  const newRecipeId = await createRecipe(uid, {
+    name: `${source.name} (Cópia)`,
+    category: source.category,
+    yieldQuantity: source.yieldQuantity,
+    yieldUnit: source.yieldUnit,
+    prepTimeMinutes: source.prepTimeMinutes,
+    gasMinutes: source.gasMinutes,
+    ovenTempCelsius: source.ovenTempCelsius,
+    packagingCost: source.packagingCost,
+    wastePercent: source.wastePercent,
+    overheadPercent: source.overheadPercent,
+    profitMarkupPercent: source.profitMarkupPercent,
+    cardFeePercent: source.cardFeePercent,
+    notes: source.notes,
+    photoPath: source.photoPath,
+  });
+
+  if (sourceItems.length > 0) {
+    const path = `users/${uid}/recipe_items`;
+    try {
+      const batch = writeBatch(db);
+      for (const item of sourceItems) {
+        const itemRef = doc(collection(db, 'users', uid, 'recipe_items'));
+        const itemPayload: Record<string, unknown> = {
+          userId: uid,
+          recipeId: newRecipeId,
+          itemType: item.itemType,
+          quantityUsed: Math.max(0.0001, item.quantityUsed),
+          unitUsed: item.unitUsed,
+          gasMinutes: clampInt(item.gasMinutes || 0, 0, 1440),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (item.itemType === 'INGREDIENT' && item.ingredientId) {
+          itemPayload.ingredientId = item.ingredientId;
+        }
+        if (item.itemType === 'PRODUCT' && item.subRecipeId) {
+          itemPayload.subRecipeId = item.subRecipeId;
+        }
+        batch.set(itemRef, itemPayload);
+      }
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  return newRecipeId;
+}
+
+export async function deleteRecipeAndItems(
+  uid: string,
+  recipeId: string,
+  allRecipeItems: RecipeItem[],
+): Promise<void> {
+  const path = `users/${uid}/recipes/${recipeId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'recipes', recipeId));
+
+    const relatedItems = allRecipeItems.filter(
+      (it) => it.recipeId === recipeId || it.subRecipeId === recipeId,
+    );
+    for (const item of relatedItems) {
+      batch.delete(doc(db, 'users', uid, 'recipe_items', item.id));
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addRecipeItem(
+  uid: string,
+  data: Omit<RecipeItem, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/recipe_items`;
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    recipeId: data.recipeId,
+    itemType: data.itemType,
+    quantityUsed: Math.max(0.0001, data.quantityUsed),
+    unitUsed: data.unitUsed,
+    gasMinutes: clampInt(data.gasMinutes || 0, 0, 1440),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (data.itemType === 'INGREDIENT' && data.ingredientId) {
+    payload.ingredientId = data.ingredientId;
+  } else if (data.itemType === 'PRODUCT' && data.subRecipeId) {
+    payload.subRecipeId = data.subRecipeId;
+  }
+
+  try {
+    const docRef = await addDoc(collection(db, 'users', uid, 'recipe_items'), payload);
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRecipeItem(
+  uid: string,
+  id: string,
+  data: Pick<RecipeItem, 'quantityUsed' | 'unitUsed' | 'gasMinutes'>,
+): Promise<void> {
+  const path = `users/${uid}/recipe_items/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'recipe_items', id), {
+      userId: uid,
+      quantityUsed: Math.max(0.0001, data.quantityUsed),
+      unitUsed: data.unitUsed,
+      gasMinutes: clampInt(data.gasMinutes || 0, 0, 1440),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRecipeItem(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/recipe_items/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'recipe_items', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function createQuote(
+  uid: string,
+  data: Omit<Quote, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/quotes`;
+  try {
+    const docRef = await addDoc(collection(db, 'users', uid, 'quotes'), {
+      userId: uid,
+      customerName: data.customerName.trim(),
+      eventDateText: data.eventDateText.trim(),
+      deliveryFee: Math.max(0, data.deliveryFee),
+      discountAmount: Math.max(0, data.discountAmount),
+      notes: data.notes ?? '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateQuote(
+  uid: string,
+  id: string,
+  data: Omit<Quote, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  const path = `users/${uid}/quotes/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'quotes', id), {
+      userId: uid,
+      customerName: data.customerName.trim(),
+      eventDateText: data.eventDateText.trim(),
+      deliveryFee: Math.max(0, data.deliveryFee),
+      discountAmount: Math.max(0, data.discountAmount),
+      notes: data.notes ?? '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteQuoteAndItems(
+  uid: string,
+  quoteId: string,
+  quoteItems: QuoteItem[],
+): Promise<void> {
+  const path = `users/${uid}/quotes/${quoteId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', uid, 'quotes', quoteId));
+    for (const item of quoteItems.filter((it) => it.quoteId === quoteId)) {
+      batch.delete(doc(db, 'users', uid, 'quote_items', item.id));
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addQuoteItem(
+  uid: string,
+  data: Omit<QuoteItem, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/quote_items`;
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    quoteId: data.quoteId,
+    itemName: data.itemName.trim(),
+    quantity: Math.max(1, Math.round(data.quantity)),
+    unitCost: Math.max(0, data.unitCost),
+    unitPrice: Math.max(0, data.unitPrice),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (data.recipeId && data.recipeId.trim()) {
+    payload.recipeId = data.recipeId.trim();
+  }
+
+  try {
+    const docRef = await addDoc(collection(db, 'users', uid, 'quote_items'), payload);
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateQuoteItem(
+  uid: string,
+  id: string,
+  data: Pick<QuoteItem, 'itemName' | 'quantity' | 'unitCost' | 'unitPrice'>,
+): Promise<void> {
+  const path = `users/${uid}/quote_items/${id}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'quote_items', id), {
+      userId: uid,
+      itemName: data.itemName.trim(),
+      quantity: Math.max(1, Math.round(data.quantity)),
+      unitCost: Math.max(0, data.unitCost),
+      unitPrice: Math.max(0, data.unitPrice),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteQuoteItem(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/quote_items/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'quote_items', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

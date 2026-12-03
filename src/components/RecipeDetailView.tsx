@@ -1,0 +1,1146 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowLeft, Copy, Flame, Plus, Save, Trash2 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import {
+  addRecipeItem,
+  createRecipe,
+  deleteRecipeAndItems,
+  deleteRecipeItem,
+  duplicateRecipe,
+  saveBusinessSettings,
+  updateRecipe,
+  updateRecipeItem,
+} from '../lib/firestoreService';
+import {
+  calculateGasDetails,
+  calculateIngredientItemCost,
+  calculateRecipeCostBreakdown,
+  calculateRecipeItemCost,
+  convertQuantity,
+  formatBRL,
+  formatNumber,
+  getCompatibleUnits,
+  wouldCreateCycle,
+} from '../lib/pricing';
+import type {
+  MeasurementUnit,
+  Recipe,
+  RecipeItem,
+  RecipeItemType,
+} from '../types/models';
+
+const ALL_UNITS: MeasurementUnit[] = ['g', 'kg', 'ml', 'L', 'un'];
+
+export function RecipeDetailView({
+  recipeId,
+  onBack,
+}: {
+  recipeId: string;
+  onBack: () => void;
+}) {
+  const {
+    user,
+    settings,
+    settingsExists,
+    recipes,
+    recipeItems,
+    ingredients,
+    setSelectedRecipeId,
+    showToast,
+  } = useApp();
+
+  const isNew = recipeId === '__NEW__';
+  const existingRecipe = useMemo(
+    () => (isNew ? null : recipes.find((r) => r.id === recipeId) ?? null),
+    [isNew, recipes, recipeId],
+  );
+
+  // Form state
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState(
+    settings.productCategories[0] || 'Bolos',
+  );
+  const [newCategory, setNewCategory] = useState('');
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [yieldQuantity, setYieldQuantity] = useState('1');
+  const [yieldUnit, setYieldUnit] = useState('un');
+  const [prepTimeMinutes, setPrepTimeMinutes] = useState('30');
+  const [gasMinutes, setGasMinutes] = useState('0');
+  const [ovenTempCelsius, setOvenTempCelsius] = useState(
+    String(settings.defaultOvenTempCelsius || 180),
+  );
+  const [packagingCost, setPackagingCost] = useState('0');
+  const [wastePercent, setWastePercent] = useState('5');
+  const [overheadPercent, setOverheadPercent] = useState(
+    String(settings.defaultOverheadPercent),
+  );
+  const [profitMarkupPercent, setProfitMarkupPercent] = useState(
+    String(settings.defaultProfitMarkupPercent),
+  );
+  const [cardFeePercent, setCardFeePercent] = useState(
+    String(settings.defaultCardFeePercent),
+  );
+  const [notes, setNotes] = useState('');
+
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Sync form when existingRecipe loads/changes
+  useEffect(() => {
+    if (existingRecipe) {
+      setName(existingRecipe.name);
+      setCategory(existingRecipe.category || settings.productCategories[0] || 'Bolos');
+      setYieldQuantity(String(existingRecipe.yieldQuantity));
+      setYieldUnit(existingRecipe.yieldUnit || 'un');
+      setPrepTimeMinutes(String(existingRecipe.prepTimeMinutes));
+      setGasMinutes(String(existingRecipe.gasMinutes));
+      setOvenTempCelsius(String(existingRecipe.ovenTempCelsius));
+      setPackagingCost(String(existingRecipe.packagingCost));
+      setWastePercent(String(existingRecipe.wastePercent));
+      setOverheadPercent(String(existingRecipe.overheadPercent));
+      setProfitMarkupPercent(String(existingRecipe.profitMarkupPercent));
+      setCardFeePercent(String(existingRecipe.cardFeePercent));
+      setNotes(existingRecipe.notes || '');
+    } else if (isNew) {
+      setName('');
+      setCategory(settings.productCategories[0] || 'Bolos');
+      setYieldQuantity('1');
+      setYieldUnit('un');
+      setPrepTimeMinutes('30');
+      setGasMinutes('0');
+      setOvenTempCelsius(String(settings.defaultOvenTempCelsius || 180));
+      setPackagingCost('0');
+      setWastePercent('5');
+      setOverheadPercent(String(settings.defaultOverheadPercent));
+      setProfitMarkupPercent(String(settings.defaultProfitMarkupPercent));
+      setCardFeePercent(String(settings.defaultCardFeePercent));
+      setNotes('');
+    }
+  }, [existingRecipe, isNew, settings]);
+
+  // Add item form state
+  const [newItemType, setNewItemType] = useState<RecipeItemType>('INGREDIENT');
+  const [selectedIngredientId, setSelectedIngredientId] = useState('');
+  const [selectedSubRecipeId, setSelectedSubRecipeId] = useState('');
+  const [itemQuantity, setItemQuantity] = useState('100');
+  const [itemUnit, setItemUnit] = useState<MeasurementUnit>('g');
+  const [itemGasMinutes, setItemGasMinutes] = useState('0');
+  const [addingItem, setAddingItem] = useState(false);
+
+  const currentItems = useMemo(
+    () => (isNew ? [] : recipeItems.filter((it) => it.recipeId === recipeId)),
+    [isNew, recipeItems, recipeId],
+  );
+
+  const availableSubRecipes = useMemo(() => {
+    if (isNew) return recipes;
+    return recipes.filter(
+      (r) => r.id !== recipeId && !wouldCreateCycle(recipeId, r.id, recipeItems),
+    );
+  }, [isNew, recipes, recipeId, recipeItems]);
+
+  useEffect(() => {
+    if (newItemType === 'INGREDIENT' && !selectedIngredientId && ingredients.length > 0) {
+      setSelectedIngredientId(ingredients[0].id);
+      setItemUnit(ingredients[0].packageUnit);
+    }
+    if (newItemType === 'PRODUCT' && !selectedSubRecipeId && availableSubRecipes.length > 0) {
+      setSelectedSubRecipeId(availableSubRecipes[0].id);
+      const compat = getCompatibleUnits(availableSubRecipes[0].yieldUnit);
+      setItemUnit(compat[0]);
+    }
+  }, [
+    newItemType,
+    ingredients,
+    availableSubRecipes,
+    selectedIngredientId,
+    selectedSubRecipeId,
+  ]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(settings.productCategories);
+    if (category) set.add(category);
+    return Array.from(set);
+  }, [settings.productCategories, category]);
+
+  const draftRecipe: Recipe = useMemo(
+    () => ({
+      id: isNew ? '__DRAFT__' : recipeId,
+      userId: user?.uid || '',
+      name: name || 'Nova receita',
+      category,
+      yieldQuantity: Math.max(1, Math.min(100000, Number(yieldQuantity) || 1)),
+      yieldUnit: yieldUnit || 'un',
+      prepTimeMinutes: Math.max(0, Math.round(Number(prepTimeMinutes) || 0)),
+      gasMinutes: Math.max(0, Math.round(Number(gasMinutes) || 0)),
+      ovenTempCelsius: Math.max(
+        100,
+        Math.min(320, Math.round(Number(ovenTempCelsius) || 180)),
+      ),
+      packagingCost: Math.max(0, Number(packagingCost) || 0),
+      wastePercent: Math.max(0, Math.min(100, Number(wastePercent) || 0)),
+      overheadPercent: Math.max(0, Math.min(200, Number(overheadPercent) || 0)),
+      profitMarkupPercent: Math.max(
+        0,
+        Math.min(500, Number(profitMarkupPercent) || 0),
+      ),
+      cardFeePercent: Math.max(0, Math.min(50, Number(cardFeePercent) || 0)),
+      notes,
+      photoPath: existingRecipe?.photoPath,
+    }),
+    [
+      isNew,
+      recipeId,
+      user?.uid,
+      name,
+      category,
+      yieldQuantity,
+      yieldUnit,
+      prepTimeMinutes,
+      gasMinutes,
+      ovenTempCelsius,
+      packagingCost,
+      wastePercent,
+      overheadPercent,
+      profitMarkupPercent,
+      cardFeePercent,
+      notes,
+      existingRecipe?.photoPath,
+    ],
+  );
+
+  const breakdown = useMemo(() => {
+    return calculateRecipeCostBreakdown(
+      draftRecipe,
+      recipes,
+      recipeItems,
+      ingredients,
+      settings,
+    );
+  }, [draftRecipe, recipes, recipeItems, ingredients, settings]);
+
+  const gasPreview = useMemo(
+    () =>
+      calculateGasDetails(
+        settings,
+        draftRecipe.ovenTempCelsius,
+        breakdown.effectiveGasMinutes,
+      ),
+    [settings, draftRecipe.ovenTempCelsius, breakdown.effectiveGasMinutes],
+  );
+
+  const newItemCostPreview = useMemo(() => {
+    const qty = Number(itemQuantity) || 0;
+    if (qty <= 0) return 0;
+    if (newItemType === 'INGREDIENT' && selectedIngredientId) {
+      const ing = ingredients.find((i) => i.id === selectedIngredientId);
+      return ing ? calculateIngredientItemCost(ing, qty, itemUnit) : 0;
+    }
+    if (newItemType === 'PRODUCT' && selectedSubRecipeId) {
+      const sub = recipes.find((r) => r.id === selectedSubRecipeId);
+      if (!sub) return 0;
+      const subBreakdown = calculateRecipeCostBreakdown(
+        sub,
+        recipes,
+        recipeItems,
+        ingredients,
+        settings,
+      );
+      return convertQuantity(qty, itemUnit, sub.yieldUnit) * subBreakdown.unitCost;
+    }
+    return 0;
+  }, [
+    itemQuantity,
+    newItemType,
+    selectedIngredientId,
+    selectedSubRecipeId,
+    itemUnit,
+    ingredients,
+    recipes,
+    recipeItems,
+    settings,
+  ]);
+
+  const handleSaveRecipe = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (!user) return;
+    if (!name.trim()) {
+      showToast('Informe o nome da receita.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      let finalCategory = category;
+      if (showNewCategory && newCategory.trim()) {
+        finalCategory = newCategory.trim();
+        if (!settings.productCategories.includes(finalCategory)) {
+          await saveBusinessSettings(
+            user.uid,
+            {
+              ...settings,
+              productCategories: [...settings.productCategories, finalCategory],
+            },
+            settingsExists,
+          );
+        }
+        setShowNewCategory(false);
+        setNewCategory('');
+      }
+
+      const payload = {
+        name: name.trim(),
+        category: finalCategory,
+        yieldQuantity: draftRecipe.yieldQuantity,
+        yieldUnit: draftRecipe.yieldUnit,
+        prepTimeMinutes: draftRecipe.prepTimeMinutes,
+        gasMinutes: draftRecipe.gasMinutes,
+        ovenTempCelsius: draftRecipe.ovenTempCelsius,
+        packagingCost: draftRecipe.packagingCost,
+        wastePercent: draftRecipe.wastePercent,
+        overheadPercent: draftRecipe.overheadPercent,
+        profitMarkupPercent: draftRecipe.profitMarkupPercent,
+        cardFeePercent: draftRecipe.cardFeePercent,
+        notes: draftRecipe.notes,
+        photoPath: existingRecipe?.photoPath,
+      };
+
+      if (isNew) {
+        const createdId = await createRecipe(user.uid, payload);
+        setSelectedRecipeId(createdId);
+        showToast('Receita criada! Agora adicione os ingredientes na ficha técnica.');
+      } else {
+        await updateRecipe(user.uid, recipeId, payload);
+        showToast('Ficha técnica salva.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddItem = async () => {
+    if (!user || isNew) return;
+    const qty = Number(itemQuantity);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      showToast('Informe uma quantidade maior que zero.');
+      return;
+    }
+
+    if (newItemType === 'INGREDIENT' && !selectedIngredientId) return;
+    if (newItemType === 'PRODUCT' && !selectedSubRecipeId) return;
+
+    setAddingItem(true);
+    try {
+      await addRecipeItem(user.uid, {
+        recipeId,
+        itemType: newItemType,
+        ingredientId: newItemType === 'INGREDIENT' ? selectedIngredientId : undefined,
+        subRecipeId: newItemType === 'PRODUCT' ? selectedSubRecipeId : undefined,
+        quantityUsed: qty,
+        unitUsed: itemUnit,
+        gasMinutes: Math.max(0, Math.min(1440, Math.round(Number(itemGasMinutes) || 0))),
+      });
+      setItemQuantity('100');
+      setItemGasMinutes('0');
+      showToast('Item adicionado à receita.');
+    } finally {
+      setAddingItem(false);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!user || !existingRecipe) return;
+    const newId = await duplicateRecipe(user.uid, existingRecipe, currentItems);
+    setSelectedRecipeId(newId);
+    showToast('Receita duplicada com todos os itens.');
+  };
+
+  const handleDelete = async () => {
+    if (!user || isNew) return;
+    await deleteRecipeAndItems(user.uid, recipeId, recipeItems);
+    showToast('Receita excluída.');
+    onBack();
+  };
+
+  const applyDefaultMargins = () => {
+    setOverheadPercent(String(settings.defaultOverheadPercent));
+    setProfitMarkupPercent(String(settings.defaultProfitMarkupPercent));
+    setCardFeePercent(String(settings.defaultCardFeePercent));
+    setOvenTempCelsius(String(settings.defaultOvenTempCelsius));
+    showToast('Margens padrão aplicadas (clique em Salvar para gravar).');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Barra superior da ficha */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E7DDD0] dark:border-[#3A2C26]">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] text-xs font-medium shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar
+          </button>
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-semibold text-[#2C1B14] dark:text-[#F7F1EB] truncate">
+              {isNew ? 'Nova Receita' : name || 'Ficha Técnica'}
+            </h1>
+            <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+              {category} · Rendimento {formatNumber(draftRecipe.yieldQuantity)}{' '}
+              {draftRecipe.yieldUnit}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isNew && existingRecipe && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleDuplicate()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] text-xs font-medium cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Duplicar
+              </button>
+
+              {confirmDelete ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete()}
+                    className="px-3 py-2 rounded-lg bg-[#B91C1C] text-white text-xs font-medium cursor-pointer"
+                  >
+                    Confirmar exclusão
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-2.5 py-2 rounded-lg text-xs text-[#6E5A50] dark:text-[#B9A69C] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1616] text-xs font-medium text-[#B91C1C] dark:text-[#F87171] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Excluir
+                </button>
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSaveRecipe()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#B91C4A] hover:bg-[#9B153C] disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? 'Salvando...' : isNew ? 'Criar receita' : 'Salvar ficha'}
+          </button>
+        </div>
+      </div>
+
+      {/* Corpo: 2 colunas */}
+      <div className="grid lg:grid-cols-3 gap-6 items-start">
+        <div className="lg:col-span-2 space-y-6">
+          {/* Dados básicos */}
+          <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-6 space-y-4">
+            <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+              Identificação e rendimento
+            </h2>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Nome do produto ou massa base
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ex.: Bolo Red Velvet 20cm ou Brigadeiro Gourmet"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Categoria
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCategory((v) => !v)}
+                    className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer"
+                  >
+                    {showNewCategory ? 'Escolher existente' : '+ Nova categoria'}
+                  </button>
+                </div>
+                {showNewCategory ? (
+                  <input
+                    type="text"
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value)}
+                    placeholder="Nome da nova categoria"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                  />
+                ) : (
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Rendimento (1 a 100.000)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100000"
+                    step="any"
+                    value={yieldQuantity}
+                    onChange={(e) => setYieldQuantity(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Unidade (un, g, fatias...)
+                  </label>
+                  <input
+                    type="text"
+                    value={yieldUnit}
+                    onChange={(e) => setYieldUnit(e.target.value)}
+                    placeholder="un"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Composição: Ingredientes e Sub-receitas */}
+          <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E7DDD0] dark:border-[#3A2C26] flex items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                  Ingredientes e massas base
+                </h2>
+                <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+                  Adicione insumos do estoque ou outras receitas como sub-receita (recheio, massa, calda).
+                </p>
+              </div>
+              <span className="font-mono tabular-nums text-sm font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                {formatBRL(breakdown.ingredientsCost)}
+              </span>
+            </div>
+
+            {isNew ? (
+              <div className="p-6 text-sm text-[#6E5A50] dark:text-[#B9A69C]">
+                Clique em <strong>Criar receita</strong> acima para salvar os dados iniciais e liberar a adição de ingredientes e massas base.
+              </div>
+            ) : (
+              <>
+                {/* Formulário de adição */}
+                <div className="p-5 bg-[#FBF8F3] dark:bg-[#1A1310] border-b border-[#E7DDD0] dark:border-[#3A2C26] space-y-3">
+                  <div className="flex items-center gap-1 p-1 rounded-lg bg-[#EDE4D8] dark:bg-[#2A1F1B] w-fit">
+                    <button
+                      type="button"
+                      onClick={() => setNewItemType('INGREDIENT')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                        newItemType === 'INGREDIENT'
+                          ? 'bg-white dark:bg-[#211815] text-[#2C1B14] dark:text-[#F7F1EB]'
+                          : 'text-[#6E5A50] dark:text-[#B9A69C]'
+                      }`}
+                    >
+                      Insumo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewItemType('PRODUCT')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                        newItemType === 'PRODUCT'
+                          ? 'bg-white dark:bg-[#211815] text-[#2C1B14] dark:text-[#F7F1EB]'
+                          : 'text-[#6E5A50] dark:text-[#B9A69C]'
+                      }`}
+                    >
+                      Massa base / Sub-receita
+                    </button>
+                  </div>
+
+                  <div className="grid sm:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-5 space-y-1">
+                      <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                        {newItemType === 'INGREDIENT' ? 'Selecionar insumo' : 'Selecionar receita'}
+                      </label>
+                      {newItemType === 'INGREDIENT' ? (
+                        <select
+                          value={selectedIngredientId}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setSelectedIngredientId(id);
+                            const ing = ingredients.find((i) => i.id === id);
+                            if (ing) {
+                              setItemUnit(getCompatibleUnits(ing.packageUnit)[0]);
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                        >
+                          {ingredients.length === 0 && (
+                            <option value="">Nenhum insumo cadastrado</option>
+                          )}
+                          {ingredients.map((ing) => (
+                            <option key={ing.id} value={ing.id}>
+                              {ing.name} ({formatNumber(ing.packageQuantity)} {ing.packageUnit} ·{' '}
+                              {formatBRL(ing.packagePrice)})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          value={selectedSubRecipeId}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setSelectedSubRecipeId(id);
+                            const sub = availableSubRecipes.find((r) => r.id === id);
+                            if (sub) {
+                              setItemUnit(getCompatibleUnits(sub.yieldUnit)[0]);
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                        >
+                          {availableSubRecipes.length === 0 && (
+                            <option value="">Nenhuma outra receita disponível</option>
+                          )}
+                          {availableSubRecipes.map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {sub.name} (rende {formatNumber(sub.yieldQuantity)} {sub.yieldUnit})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                        Qtd. usada
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.001"
+                        value={itemQuantity}
+                        onChange={(e) => setItemQuantity(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                        Unidade
+                      </label>
+                      <select
+                        value={itemUnit}
+                        onChange={(e) => setItemUnit(e.target.value as MeasurementUnit)}
+                        className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                      >
+                        {ALL_UNITS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleAddItem()}
+                        disabled={
+                          addingItem ||
+                          (newItemType === 'INGREDIENT' && !selectedIngredientId) ||
+                          (newItemType === 'PRODUCT' && !selectedSubRecipeId)
+                        }
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2C1B14] hover:bg-[#3F281E] dark:bg-[#F7F1EB] dark:hover:bg-[#E7DDD0] text-[#FBF8F3] dark:text-[#2C1B14] disabled:opacity-50 text-xs font-medium transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar ({formatBRL(newItemCostPreview)})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Lista de itens da ficha */}
+                {currentItems.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-[#6E5A50] dark:text-[#B9A69C]">
+                    Nenhum item adicionado à ficha técnica ainda.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E7DDD0] dark:divide-[#3A2C26]">
+                    {currentItems.map((item) => (
+                      <RecipeItemRow
+                        key={item.id}
+                        item={item}
+                        parentRecipeId={recipeId}
+                        onUpdate={async (qty, unit, gMin) => {
+                          if (!user) return;
+                          await updateRecipeItem(user.uid, item.id, {
+                            quantityUsed: qty,
+                            unitUsed: unit,
+                            gasMinutes: gMin,
+                          });
+                        }}
+                        onDelete={async () => {
+                          if (!user) return;
+                          await deleteRecipeItem(user.uid, item.id);
+                          showToast('Item removido da ficha.');
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* Produção, Gás e Margens */}
+          <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                Mão de obra, gás e margens
+              </h2>
+              <button
+                type="button"
+                onClick={applyDefaultMargins}
+                className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer"
+              >
+                Aplicar margens padrão
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Tempo de preparo (min)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={prepTimeMinutes}
+                  onChange={(e) => setPrepTimeMinutes(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+                <p className="text-[11px] font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C]">
+                  Mão de obra: {formatBRL(breakdown.laborCost)}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Tempo de forno/gás (min)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={gasMinutes}
+                  onChange={(e) => setGasMinutes(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+                <p className="text-[11px] font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C]">
+                  Gás: {formatBRL(breakdown.gasCost)}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Temperatura do forno (°C)
+                </label>
+                <input
+                  type="number"
+                  min="100"
+                  max="320"
+                  step="5"
+                  value={ovenTempCelsius}
+                  onChange={(e) => setOvenTempCelsius(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+                <p className="text-[11px] font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C] flex items-center gap-1">
+                  <Flame className="w-3 h-3 text-[#B91C4A]" />
+                  {formatNumber(gasPreview.gramsPer30Min)} g / 30 min
+                </p>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-5 gap-4 pt-2 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Embalagem (R$)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={packagingCost}
+                  onChange={(e) => setPackagingCost(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Desperdício (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={wastePercent}
+                  onChange={(e) => setWastePercent(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Indiretos (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="200"
+                  step="0.5"
+                  value={overheadPercent}
+                  onChange={(e) => setOverheadPercent(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Lucro / Markup (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="500"
+                  step="1"
+                  value={profitMarkupPercent}
+                  onChange={(e) => setProfitMarkupPercent(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Taxa cartão (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  step="0.01"
+                  value={cardFeePercent}
+                  onChange={(e) => setCardFeePercent(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2">
+              <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                Modo de preparo e observações
+              </label>
+              <textarea
+                rows={4}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Passo a passo, validade, tamanho da forma ou dicas de montagem..."
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+              />
+            </div>
+          </section>
+        </div>
+
+        {/* Coluna direita: Demonstrativo de Precificação */}
+        <aside className="lg:sticky lg:top-6 bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-6 space-y-5">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+              Resumo de precificação
+            </h2>
+            <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+              Cálculo em tempo real para lote de {formatNumber(draftRecipe.yieldQuantity)}{' '}
+              {draftRecipe.yieldUnit}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 text-sm">
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">Ingredientes</span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.ingredientsCost)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Desperdício ({formatNumber(draftRecipe.wastePercent)}%)
+              </span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.wasteCost)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Gás ({breakdown.effectiveGasMinutes} min · {draftRecipe.ovenTempCelsius}°C)
+              </span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.gasCost)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Custos indiretos ({formatNumber(draftRecipe.overheadPercent)}%)
+              </span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.overheadCost)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Mão de obra ({draftRecipe.prepTimeMinutes} min)
+              </span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.laborCost)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">Embalagem</span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.packagingCost)}
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26] space-y-2">
+            <div className="flex justify-between text-sm font-semibold">
+              <span>Custo total do lote</span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.totalBatchCost)}
+              </span>
+            </div>
+            <div className="flex justify-between text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+              <span>Custo por {draftRecipe.yieldUnit}</span>
+              <span className="font-mono tabular-nums font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
+                {formatBRL(breakdown.unitCost)}
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26] space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Lucro desejado ({formatNumber(draftRecipe.profitMarkupPercent)}%)
+              </span>
+              <span className="font-mono tabular-nums text-[#15803D] dark:text-[#4ADE80] font-medium">
+                {formatBRL(breakdown.desiredProfit)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                Venda Pix / Dinheiro (lote)
+              </span>
+              <span className="font-mono tabular-nums font-medium">
+                {formatBRL(breakdown.baseSellingTotal)}
+              </span>
+            </div>
+            <div className="flex justify-between text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+              <span>Pix / Dinheiro por {draftRecipe.yieldUnit}</span>
+              <span className="font-mono tabular-nums">
+                {formatBRL(breakdown.baseSellingUnit)}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#FCEBF0] dark:bg-[#331722] border border-[#F3C6D4] dark:border-[#6B263F] space-y-2">
+            <div className="flex items-center justify-between text-xs text-[#7D1433] dark:text-[#F8B4C8]">
+              <span>Preço sugerido no cartão ({formatNumber(draftRecipe.cardFeePercent)}% taxa)</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono tabular-nums text-2xl font-bold text-[#9B153C] dark:text-[#F9D5DF]">
+                {formatBRL(breakdown.finalSellingUnit)}
+              </span>
+              <span className="text-xs text-[#7D1433] dark:text-[#F8B4C8]">
+                por {draftRecipe.yieldUnit}
+              </span>
+            </div>
+            <div className="flex justify-between text-xs text-[#7D1433] dark:text-[#F8B4C8] pt-1 border-t border-[#F3C6D4] dark:border-[#6B263F]">
+              <span>Total do lote no cartão</span>
+              <span className="font-mono tabular-nums font-semibold">
+                {formatBRL(breakdown.finalSellingTotal)}
+              </span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function RecipeItemRow({
+  item,
+  parentRecipeId,
+  onUpdate,
+  onDelete,
+}: {
+  item: RecipeItem;
+  parentRecipeId: string;
+  onUpdate: (qty: number, unit: MeasurementUnit, gasMinutes: number) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const { ingredients, recipes, recipeItems, settings } = useApp();
+  const [editing, setEditing] = useState(false);
+  const [qty, setQty] = useState(String(item.quantityUsed));
+  const [unit, setUnit] = useState<MeasurementUnit>(item.unitUsed);
+  const [gasMin, setGasMin] = useState(String(item.gasMinutes || 0));
+
+  const itemName = useMemo(() => {
+    if (item.itemType === 'INGREDIENT') {
+      return (
+        ingredients.find((i) => i.id === item.ingredientId)?.name ||
+        'Insumo removido'
+      );
+    }
+    return (
+      recipes.find((r) => r.id === item.subRecipeId)?.name ||
+      'Sub-receita removida'
+    );
+  }, [item, ingredients, recipes]);
+
+  const itemCost = useMemo(
+    () =>
+      calculateRecipeItemCost(
+        item,
+        recipes,
+        recipeItems,
+        ingredients,
+        settings,
+        parentRecipeId,
+      ),
+    [item, recipes, recipeItems, ingredients, settings, parentRecipeId],
+  );
+
+  const handleSaveInline = async () => {
+    const parsedQty = Number(qty);
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0) return;
+    await onUpdate(parsedQty, unit, Math.max(0, Math.round(Number(gasMin) || 0)));
+    setEditing(false);
+  };
+
+  return (
+    <div className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[#2C1B14] dark:text-[#F7F1EB] truncate">
+          {itemName}
+        </p>
+        <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+          {item.itemType === 'PRODUCT' ? 'Massa base / Sub-receita' : 'Insumo'}
+          {item.gasMinutes > 0 && ` · +${item.gasMinutes} min de gás`}
+        </p>
+      </div>
+
+      {editing ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="number"
+            step="any"
+            min="0.001"
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
+            className="w-20 px-2.5 py-1.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-xs font-mono tabular-nums"
+          />
+          <select
+            value={unit}
+            onChange={(e) => setUnit(e.target.value as MeasurementUnit)}
+            className="px-2 py-1.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-xs"
+          >
+            {ALL_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            min="0"
+            max="1440"
+            value={gasMin}
+            onChange={(e) => setGasMin(e.target.value)}
+            title="Minutos extras de gás (opcional)"
+            className="w-16 px-2 py-1.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-xs font-mono tabular-nums"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveInline()}
+            className="px-2.5 py-1.5 rounded-lg bg-[#B91C4A] text-white text-xs font-medium cursor-pointer"
+          >
+            OK
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            className="px-2 py-1.5 text-xs text-[#6E5A50] dark:text-[#B9A69C] cursor-pointer"
+          >
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setQty(String(item.quantityUsed));
+              setUnit(item.unitUsed);
+              setGasMin(String(item.gasMinutes || 0));
+              setEditing(true);
+            }}
+            className="font-mono tabular-nums text-xs px-2.5 py-1 rounded border border-[#E7DDD0] dark:border-[#3A2C26] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] cursor-pointer"
+          >
+            {formatNumber(item.quantityUsed)} {item.unitUsed}
+          </button>
+          <span className="font-mono tabular-nums text-sm font-semibold w-24 text-right">
+            {formatBRL(itemCost)}
+          </span>
+          <button
+            type="button"
+            onClick={() => void onDelete()}
+            aria-label={`Remover ${itemName}`}
+            className="p-1.5 rounded-lg text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#B91C1C] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1616] transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,216 @@
+{
+  "entities": {
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Configurações gerais, custos operacionais, gás e categorias da confeitaria.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "hourlyRate": { "type": "number" },
+        "gasCostPerMinute": { "type": "number" },
+        "gasCylinderType": { "type": "string", "enum": ["P5", "P8", "P13", "P20", "P45"] },
+        "gasCylinderPrice": { "type": "number" },
+        "gasGramsPer30MinAt180": { "type": "number" },
+        "defaultOvenTempCelsius": { "type": "integer" },
+        "defaultOverheadPercent": { "type": "number" },
+        "defaultProfitMarkupPercent": { "type": "number" },
+        "defaultCardFeePercent": { "type": "number" },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "productCategories": { "type": "array" },
+        "ingredientCategories": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "businessName",
+        "hourlyRate",
+        "gasCostPerMinute",
+        "gasCylinderType",
+        "gasCylinderPrice",
+        "gasGramsPer30MinAt180",
+        "defaultOvenTempCelsius",
+        "defaultOverheadPercent",
+        "defaultProfitMarkupPercent",
+        "defaultCardFeePercent",
+        "themeMode",
+        "productCategories",
+        "ingredientCategories",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Insumo ou embalagem comprado por pacote para uso nas receitas.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 80 },
+        "packageQuantity": { "type": "number" },
+        "packageUnit": { "type": "string", "enum": ["g", "kg", "ml", "L", "un"] },
+        "packagePrice": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "packageQuantity",
+        "packageUnit",
+        "packagePrice",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Produto final ou massa base com parâmetros de rendimento, tempo, gás e margens.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 80 },
+        "yieldQuantity": { "type": "number" },
+        "yieldUnit": { "type": "string", "maxLength": 40 },
+        "prepTimeMinutes": { "type": "integer" },
+        "gasMinutes": { "type": "integer" },
+        "ovenTempCelsius": { "type": "integer" },
+        "packagingCost": { "type": "number" },
+        "wastePercent": { "type": "number" },
+        "overheadPercent": { "type": "number" },
+        "profitMarkupPercent": { "type": "number" },
+        "cardFeePercent": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "photoPath": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "yieldQuantity",
+        "yieldUnit",
+        "prepTimeMinutes",
+        "gasMinutes",
+        "ovenTempCelsius",
+        "packagingCost",
+        "wastePercent",
+        "overheadPercent",
+        "profitMarkupPercent",
+        "cardFeePercent",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecipeItem": {
+      "title": "RecipeItem",
+      "description": "Item da ficha técnica de uma receita (insumo ou sub-receita).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "recipeId": { "type": "string", "maxLength": 128 },
+        "itemType": { "type": "string", "enum": ["INGREDIENT", "PRODUCT"] },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "subRecipeId": { "type": "string", "maxLength": 128 },
+        "quantityUsed": { "type": "number" },
+        "unitUsed": { "type": "string", "enum": ["g", "kg", "ml", "L", "un"] },
+        "gasMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "recipeId",
+        "itemType",
+        "quantityUsed",
+        "unitUsed",
+        "gasMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Orçamento para cliente com taxa de entrega, desconto e observações.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "eventDateText": { "type": "string", "maxLength": 120 },
+        "deliveryFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "customerName",
+        "eventDateText",
+        "deliveryFee",
+        "discountAmount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuoteItem": {
+      "title": "QuoteItem",
+      "description": "Item de produto dentro de um orçamento.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "quoteId": { "type": "string", "maxLength": 128 },
+        "recipeId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 150 },
+        "quantity": { "type": "integer" },
+        "unitCost": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "quoteId",
+        "itemName",
+        "quantity",
+        "unitCost",
+        "unitPrice",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}/settings/business": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Configurações da confeitaria por usuário."
+    },
+    "/users/{uid}/ingredients/{id}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Catálogo de insumos da confeitaria."
+    },
+    "/users/{uid}/recipes/{id}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Receitas e produtos cadastrados."
+    },
+    "/users/{uid}/recipe_items/{id}": {
+      "schema": { "$ref": "#/entities/RecipeItem" },
+      "description": "Itens que compõem as receitas."
+    },
+    "/users/{uid}/quotes/{id}": {
+      "schema": { "$ref": "#/entities/Quote" },
+      "description": "Orçamentos de pedidos para clientes."
+    },
+    "/users/{uid}/quote_items/{id}": {
+      "schema": { "$ref": "#/entities/QuoteItem" },
+      "description": "Itens dos orçamentos."
+    }
+  }
+}

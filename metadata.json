@@ -1,0 +1,6 @@
+{
+  "name": "PrecificaDoce Web",
+  "description": "Gestão e precificação para confeitaria artesanal sincronizada em tempo real com o app Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
