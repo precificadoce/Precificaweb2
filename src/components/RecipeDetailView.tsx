@@ -1367,36 +1367,36 @@ export function RecipeDetailView({
             </div>
             <div className="flex justify-between">
               <span className="text-[#6E5A50] dark:text-[#B9A69C]">
-                Venda Pix / Dinheiro (lote)
+                Preço no cartão ({formatNumber(draftRecipe.cardFeePercent)}% taxa)
               </span>
               <span className="font-mono tabular-nums font-medium">
-                {formatBRL(breakdown.baseSellingTotal)}
+                {formatBRL(breakdown.finalSellingTotal)}
               </span>
             </div>
             <div className="flex justify-between text-xs text-[#6E5A50] dark:text-[#B9A69C]">
-              <span>Pix / Dinheiro por {draftRecipe.yieldUnit}</span>
+              <span>Cartão por {draftRecipe.yieldUnit}</span>
               <span className="font-mono tabular-nums">
-                {formatBRL(breakdown.baseSellingUnit)}
+                {formatBRL(breakdown.finalSellingUnit)}
               </span>
             </div>
           </div>
 
           <div className="p-4 rounded-xl bg-[#FCEBF0] dark:bg-[#331722] border border-[#F3C6D4] dark:border-[#6B263F] space-y-2">
             <div className="flex items-center justify-between text-xs text-[#7D1433] dark:text-[#F8B4C8]">
-              <span>Preço sugerido no cartão ({formatNumber(draftRecipe.cardFeePercent)}% taxa)</span>
+              <span>Preço sugerido</span>
             </div>
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono tabular-nums text-2xl font-bold text-[#9B153C] dark:text-[#F9D5DF]">
-                {formatBRL(breakdown.finalSellingUnit)}
+                {formatBRL(breakdown.baseSellingUnit)}
               </span>
               <span className="text-xs text-[#7D1433] dark:text-[#F8B4C8]">
                 por {draftRecipe.yieldUnit}
               </span>
             </div>
             <div className="flex justify-between text-xs text-[#7D1433] dark:text-[#F8B4C8] pt-1 border-t border-[#F3C6D4] dark:border-[#6B263F]">
-              <span>Total do lote no cartão</span>
+              <span>Total do lote</span>
               <span className="font-mono tabular-nums font-semibold">
-                {formatBRL(breakdown.finalSellingTotal)}
+                {formatBRL(breakdown.baseSellingTotal)}
               </span>
             </div>
           </div>
