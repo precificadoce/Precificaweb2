@@ -559,7 +559,7 @@ export function RecipeDetailView({
               Identificação e rendimento
             </h2>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-2 gap-4 items-end">
               <div className="space-y-1.5 sm:col-span-2">
                 <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
                   Nome do produto ou massa base
@@ -574,14 +574,14 @@ export function RecipeDetailView({
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap">
                     Categoria
                   </label>
                   <button
                     type="button"
                     onClick={() => setShowNewCategory((v) => !v)}
-                    className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer"
+                    className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer whitespace-nowrap"
                   >
                     {showNewCategory ? 'Escolher existente' : '+ Nova categoria'}
                   </button>
@@ -609,10 +609,13 @@ export function RecipeDetailView({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 items-end">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
-                    Rendimento (1 a 100.000)
+                  <label
+                    title="Valor entre 1 e 100.000"
+                    className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap"
+                  >
+                    Rendimento
                   </label>
                   <input
                     type="number"
@@ -625,8 +628,8 @@ export function RecipeDetailView({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
-                    Unidade (un, g, fatias...)
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap truncate">
+                    Unidade (un, g...)
                   </label>
                   <input
                     type="text"
