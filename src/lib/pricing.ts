@@ -1,6 +1,7 @@
 import type {
   BusinessSettings,
   GasCylinderType,
+  GasEquipmentMode,
   Ingredient,
   MeasurementUnit,
   Quote,
@@ -21,10 +22,20 @@ export const CYLINDER_WEIGHT_KG: Record<GasCylinderType, number> = {
 export const CYLINDER_LABELS: Record<GasCylinderType, string> = {
   P5: 'P5 (5 kg)',
   P8: 'P8 (8 kg)',
-  P13: 'P13 (13 kg — residencial)',
+  P13: 'P13 (13 kg)',
   P20: 'P20 (20 kg)',
-  P45: 'P45 (45 kg — industrial)',
+  P45: 'P45 (45 kg)',
 };
+
+export const STOVE_CONSUMPTION_PRESETS: {
+  id: string;
+  label: string;
+  gramsPer30Min: number;
+}[] = [
+  { id: 'LOW', label: 'Baixo (70g)', gramsPer30Min: 70 },
+  { id: 'MEDIUM', label: 'Médio (100g)', gramsPer30Min: 100 },
+  { id: 'HIGH', label: 'Alto (140g)', gramsPer30Min: 140 },
+];
 
 export const DEFAULT_PRODUCT_CATEGORIES = [
   'Bolos',
@@ -136,7 +147,6 @@ export function convertQuantity(quantity: number, fromUnit: string, toUnit: stri
   if (from.family === to.family) {
     return safeQty * (from.factor / to.factor);
   }
-  // Fallback aproximado entre massa e volume (1g ~ 1ml) caso dados venham misturados
   if (
     (from.family === 'mass' && to.family === 'volume') ||
     (from.family === 'volume' && to.family === 'mass')
@@ -230,6 +240,89 @@ export function calculateGasDetails(
   };
 }
 
+export function calculateFullGasBreakdown(
+  settings: BusinessSettings,
+  params: {
+    gasEquipment: GasEquipmentMode;
+    ovenMinutes: number;
+    ovenTempCelsius: number;
+    stoveMinutes: number;
+    stoveGramsPer30Min: number;
+    extraItemsGasMinutes?: number;
+  },
+): {
+  ovenGramsPer30Min: number;
+  ovenActiveMinutes: number;
+  ovenGrams: number;
+  ovenCost: number;
+  stoveGramsPer30Min: number;
+  stoveActiveMinutes: number;
+  stoveGrams: number;
+  stoveCost: number;
+  totalGrams: number;
+  totalMinutes: number;
+  totalGasCost: number;
+  costPerKg: number;
+  costPerGram: number;
+  equivalentGasMinutes: number;
+} {
+  const cylinderWeightKg = CYLINDER_WEIGHT_KG[settings.gasCylinderType] ?? 13;
+  const cylinderPrice = Math.max(0, settings.gasCylinderPrice || 0);
+  const costPerKg = cylinderPrice / cylinderWeightKg;
+  const costPerGram = cylinderPrice / (cylinderWeightKg * 1000);
+
+  const baseGramsAt180 = Math.max(
+    50,
+    Math.min(600, settings.gasGramsPer30MinAt180 || 150),
+  );
+  const safeTemp = Math.max(100, Math.min(320, params.ovenTempCelsius || 180));
+  const ovenGramsPer30Min = baseGramsAt180 * (safeTemp / 180);
+
+  const useOven = params.gasEquipment === 'OVEN' || params.gasEquipment === 'BOTH';
+  const useStove = params.gasEquipment === 'STOVE' || params.gasEquipment === 'BOTH';
+
+  const extraMin = Math.max(0, params.extraItemsGasMinutes || 0);
+  const ovenActiveMinutes = useOven
+    ? Math.max(0, params.ovenMinutes || 0) + extraMin
+    : extraMin;
+  const stoveActiveMinutes = useStove ? Math.max(0, params.stoveMinutes || 0) : 0;
+
+  const safeStoveGramsPer30Min = Math.max(
+    30,
+    Math.min(400, params.stoveGramsPer30Min || 100),
+  );
+
+  const ovenGrams = ovenActiveMinutes * (ovenGramsPer30Min / 30);
+  const stoveGrams = stoveActiveMinutes * (safeStoveGramsPer30Min / 30);
+
+  const ovenCost = ovenGrams * costPerGram;
+  const stoveCost = stoveGrams * costPerGram;
+  const totalGrams = ovenGrams + stoveGrams;
+  const totalMinutes = ovenActiveMinutes + stoveActiveMinutes;
+  const totalGasCost = ovenCost + stoveCost;
+
+  const ovenGramsPerMinute = ovenGramsPer30Min / 30;
+  const equivalentGasMinutes =
+    ovenGramsPerMinute > 0 ? Math.round(totalGrams / ovenGramsPerMinute) : 0;
+
+  return {
+    ovenGramsPer30Min,
+    ovenActiveMinutes,
+    ovenGrams,
+    ovenCost,
+    stoveGramsPer30Min: safeStoveGramsPer30Min,
+    stoveActiveMinutes,
+    stoveGrams,
+    stoveCost,
+    totalGrams,
+    totalMinutes,
+    totalGasCost,
+    costPerKg,
+    costPerGram,
+    equivalentGasMinutes,
+  };
+}
+
 export function calculateGasCostPerMinute(
   settings: BusinessSettings,
   ovenTempCelsius: number,
@@ -305,12 +398,34 @@ export function calculateRecipeCostBreakdown(
 
   const wasteCost = ingredientsCost * ((recipe.wastePercent || 0) / 100);
   const overheadCost = ingredientsCost * ((recipe.overheadPercent || 0) / 100);
-  const effectiveGasMinutes = Math.max(0, (recipe.gasMinutes || 0) + itemsGasMinutes);
-  const { gasCost } = calculateGasDetails(
-    settings,
-    recipe.ovenTempCelsius || settings.defaultOvenTempCelsius || 180,
-    effectiveGasMinutes,
-  );
+
+  const hasSplit =
+    recipe.gasEquipment !== undefined ||
+    recipe.ovenMinutes !== undefined ||
+    recipe.stoveMinutes !== undefined;
+
+  let effectiveGasMinutes = Math.max(0, (recipe.gasMinutes || 0) + itemsGasMinutes);
+  let gasCost = 0;
+
+  if (hasSplit) {
+    const fullGas = calculateFullGasBreakdown(settings, {
+      gasEquipment: recipe.gasEquipment ?? 'OVEN',
+      ovenMinutes: recipe.ovenMinutes ?? recipe.gasMinutes ?? 0,
+      ovenTempCelsius: recipe.ovenTempCelsius || settings.defaultOvenTempCelsius || 180,
+      stoveMinutes: recipe.stoveMinutes ?? 0,
+      stoveGramsPer30Min: recipe.stoveGramsPer30Min ?? 100,
+      extraItemsGasMinutes: itemsGasMinutes,
+    });
+    gasCost = fullGas.totalGasCost;
+    effectiveGasMinutes = fullGas.totalMinutes;
+  } else {
+    gasCost = calculateGasDetails(
+      settings,
+      recipe.ovenTempCelsius || settings.defaultOvenTempCelsius || 180,
+      effectiveGasMinutes,
+    ).gasCost;
+  }
+
   const laborCost = ((recipe.prepTimeMinutes || 0) / 60) * (settings.hourlyRate || 0);
   const packagingCost = Math.max(0, recipe.packagingCost || 0);
 

@@ -12,17 +12,22 @@ import {
   updateRecipeItem,
 } from '../lib/firestoreService';
 import {
-  calculateGasDetails,
+  calculateFullGasBreakdown,
   calculateIngredientItemCost,
   calculateRecipeCostBreakdown,
   calculateRecipeItemCost,
   convertQuantity,
+  CYLINDER_LABELS,
   formatBRL,
   formatNumber,
   getCompatibleUnits,
+  STOVE_CONSUMPTION_PRESETS,
   wouldCreateCycle,
 } from '../lib/pricing';
 import type {
+  BusinessSettings,
+  GasCylinderType,
+  GasEquipmentMode,
   MeasurementUnit,
   Recipe,
   RecipeItem,
@@ -65,10 +70,24 @@ export function RecipeDetailView({
   const [yieldQuantity, setYieldQuantity] = useState('1');
   const [yieldUnit, setYieldUnit] = useState('un');
   const [prepTimeMinutes, setPrepTimeMinutes] = useState('30');
-  const [gasMinutes, setGasMinutes] = useState('0');
+  const [gasEquipment, setGasEquipment] = useState<GasEquipmentMode>('OVEN');
+  const [ovenMinutes, setOvenMinutes] = useState('0');
   const [ovenTempCelsius, setOvenTempCelsius] = useState(
     String(settings.defaultOvenTempCelsius || 180),
   );
+  const [customOvenTemp, setCustomOvenTemp] = useState(false);
+  const [stoveMinutes, setStoveMinutes] = useState('0');
+  const [stoveGramsPer30Min, setStoveGramsPer30Min] = useState('100');
+  const [customStoveGrams, setCustomStoveGrams] = useState(false);
+
+  const [cylinderTypeDraft, setCylinderTypeDraft] = useState<GasCylinderType>(
+    settings.gasCylinderType,
+  );
+  const [cylinderPriceDraft, setCylinderPriceDraft] = useState(
+    String(settings.gasCylinderPrice),
+  );
+  const [showCylinderPicker, setShowCylinderPicker] = useState(false);
+
   const [packagingCost, setPackagingCost] = useState('0');
   const [wastePercent, setWastePercent] = useState('5');
   const [overheadPercent, setOverheadPercent] = useState(
@@ -85,6 +104,11 @@ export function RecipeDetailView({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  useEffect(() => {
+    setCylinderTypeDraft(settings.gasCylinderType);
+    setCylinderPriceDraft(String(settings.gasCylinderPrice));
+  }, [settings.gasCylinderType, settings.gasCylinderPrice]);
+
   // Sync form when existingRecipe loads/changes
   useEffect(() => {
     if (existingRecipe) {
@@ -93,8 +117,22 @@ export function RecipeDetailView({
       setYieldQuantity(String(existingRecipe.yieldQuantity));
       setYieldUnit(existingRecipe.yieldUnit || 'un');
       setPrepTimeMinutes(String(existingRecipe.prepTimeMinutes));
-      setGasMinutes(String(existingRecipe.gasMinutes));
-      setOvenTempCelsius(String(existingRecipe.ovenTempCelsius));
+
+      const eq: GasEquipmentMode = existingRecipe.gasEquipment ?? 'OVEN';
+      const ovMin = existingRecipe.ovenMinutes ?? existingRecipe.gasMinutes ?? 0;
+      const stMin = existingRecipe.stoveMinutes ?? 0;
+      const stGrams = existingRecipe.stoveGramsPer30Min ?? 100;
+
+      setGasEquipment(eq);
+      setOvenMinutes(String(ovMin));
+      setOvenTempCelsius(String(existingRecipe.ovenTempCelsius || 180));
+      setCustomOvenTemp((existingRecipe.ovenTempCelsius || 180) !== 180);
+      setStoveMinutes(String(stMin));
+      setStoveGramsPer30Min(String(stGrams));
+      setCustomStoveGrams(
+        !STOVE_CONSUMPTION_PRESETS.some((p) => p.gramsPer30Min === stGrams),
+      );
+
       setPackagingCost(String(existingRecipe.packagingCost));
       setWastePercent(String(existingRecipe.wastePercent));
       setOverheadPercent(String(existingRecipe.overheadPercent));
@@ -107,8 +145,14 @@ export function RecipeDetailView({
       setYieldQuantity('1');
       setYieldUnit('un');
       setPrepTimeMinutes('30');
-      setGasMinutes('0');
-      setOvenTempCelsius(String(settings.defaultOvenTempCelsius || 180));
+      setGasEquipment('OVEN');
+      setOvenMinutes('0');
+      const defTemp = settings.defaultOvenTempCelsius || 180;
+      setOvenTempCelsius(String(defTemp));
+      setCustomOvenTemp(defTemp !== 180);
+      setStoveMinutes('0');
+      setStoveGramsPer30Min('100');
+      setCustomStoveGrams(false);
       setPackagingCost('0');
       setWastePercent('5');
       setOverheadPercent(String(settings.defaultOverheadPercent));
@@ -163,6 +207,52 @@ export function RecipeDetailView({
     return Array.from(set);
   }, [settings.productCategories, category]);
 
+  const effectiveSettings: BusinessSettings = useMemo(
+    () => ({
+      ...settings,
+      gasCylinderType: cylinderTypeDraft,
+      gasCylinderPrice: Math.max(0, Number(cylinderPriceDraft) || 0),
+    }),
+    [settings, cylinderTypeDraft, cylinderPriceDraft],
+  );
+
+  const extraItemsGasMinutes = useMemo(
+    () => currentItems.reduce((acc, it) => acc + Math.max(0, it.gasMinutes || 0), 0),
+    [currentItems],
+  );
+
+  const parsedOvenTemp = Math.max(
+    100,
+    Math.min(320, Math.round(Number(ovenTempCelsius) || 180)),
+  );
+  const parsedOvenMinutes = Math.max(0, Math.round(Number(ovenMinutes) || 0));
+  const parsedStoveMinutes = Math.max(0, Math.round(Number(stoveMinutes) || 0));
+  const parsedStoveGrams = Math.max(
+    30,
+    Math.min(400, Number(stoveGramsPer30Min) || 100),
+  );
+
+  const gasBreakdown = useMemo(
+    () =>
+      calculateFullGasBreakdown(effectiveSettings, {
+        gasEquipment,
+        ovenMinutes: parsedOvenMinutes,
+        ovenTempCelsius: parsedOvenTemp,
+        stoveMinutes: parsedStoveMinutes,
+        stoveGramsPer30Min: parsedStoveGrams,
+        extraItemsGasMinutes,
+      }),
+    [
+      effectiveSettings,
+      gasEquipment,
+      parsedOvenMinutes,
+      parsedOvenTemp,
+      parsedStoveMinutes,
+      parsedStoveGrams,
+      extraItemsGasMinutes,
+    ],
+  );
+
   const draftRecipe: Recipe = useMemo(
     () => ({
       id: isNew ? '__DRAFT__' : recipeId,
@@ -172,11 +262,8 @@ export function RecipeDetailView({
       yieldQuantity: Math.max(1, Math.min(100000, Number(yieldQuantity) || 1)),
       yieldUnit: yieldUnit || 'un',
       prepTimeMinutes: Math.max(0, Math.round(Number(prepTimeMinutes) || 0)),
-      gasMinutes: Math.max(0, Math.round(Number(gasMinutes) || 0)),
-      ovenTempCelsius: Math.max(
-        100,
-        Math.min(320, Math.round(Number(ovenTempCelsius) || 180)),
-      ),
+      gasMinutes: gasBreakdown.equivalentGasMinutes,
+      ovenTempCelsius: parsedOvenTemp,
       packagingCost: Math.max(0, Number(packagingCost) || 0),
       wastePercent: Math.max(0, Math.min(100, Number(wastePercent) || 0)),
       overheadPercent: Math.max(0, Math.min(200, Number(overheadPercent) || 0)),
@@ -187,6 +274,10 @@ export function RecipeDetailView({
       cardFeePercent: Math.max(0, Math.min(50, Number(cardFeePercent) || 0)),
       notes,
       photoPath: existingRecipe?.photoPath,
+      gasEquipment,
+      ovenMinutes: parsedOvenMinutes,
+      stoveMinutes: parsedStoveMinutes,
+      stoveGramsPer30Min: parsedStoveGrams,
     }),
     [
       isNew,
@@ -197,8 +288,8 @@ export function RecipeDetailView({
       yieldQuantity,
       yieldUnit,
       prepTimeMinutes,
-      gasMinutes,
-      ovenTempCelsius,
+      gasBreakdown.equivalentGasMinutes,
+      parsedOvenTemp,
       packagingCost,
       wastePercent,
       overheadPercent,
@@ -206,6 +297,10 @@ export function RecipeDetailView({
       cardFeePercent,
       notes,
       existingRecipe?.photoPath,
+      gasEquipment,
+      parsedOvenMinutes,
+      parsedStoveMinutes,
+      parsedStoveGrams,
     ],
   );
 
@@ -215,19 +310,9 @@ export function RecipeDetailView({
       recipes,
       recipeItems,
       ingredients,
-      settings,
+      effectiveSettings,
     );
-  }, [draftRecipe, recipes, recipeItems, ingredients, settings]);
-
-  const gasPreview = useMemo(
-    () =>
-      calculateGasDetails(
-        settings,
-        draftRecipe.ovenTempCelsius,
-        breakdown.effectiveGasMinutes,
-      ),
-    [settings, draftRecipe.ovenTempCelsius, breakdown.effectiveGasMinutes],
-  );
+  }, [draftRecipe, recipes, recipeItems, ingredients, effectiveSettings]);
 
   const newItemCostPreview = useMemo(() => {
     const qty = Number(itemQuantity) || 0;
@@ -272,18 +357,31 @@ export function RecipeDetailView({
     setSaving(true);
     try {
       let finalCategory = category;
+      let nextCategories = settings.productCategories;
       if (showNewCategory && newCategory.trim()) {
         finalCategory = newCategory.trim();
         if (!settings.productCategories.includes(finalCategory)) {
-          await saveBusinessSettings(
-            user.uid,
-            {
-              ...settings,
-              productCategories: [...settings.productCategories, finalCategory],
-            },
-            settingsExists,
-          );
+          nextCategories = [...settings.productCategories, finalCategory];
         }
+      }
+
+      const cylinderChanged =
+        cylinderTypeDraft !== settings.gasCylinderType ||
+        Math.abs((Number(cylinderPriceDraft) || 0) - settings.gasCylinderPrice) > 0.001;
+
+      if (nextCategories !== settings.productCategories || cylinderChanged) {
+        await saveBusinessSettings(
+          user.uid,
+          {
+            ...settings,
+            gasCylinderType: cylinderTypeDraft,
+            gasCylinderPrice: Math.max(0, Number(cylinderPriceDraft) || 0),
+            productCategories: nextCategories,
+          },
+          settingsExists,
+        );
+      }
+      if (showNewCategory && newCategory.trim()) {
         setShowNewCategory(false);
         setNewCategory('');
       }
@@ -294,7 +392,7 @@ export function RecipeDetailView({
         yieldQuantity: draftRecipe.yieldQuantity,
         yieldUnit: draftRecipe.yieldUnit,
         prepTimeMinutes: draftRecipe.prepTimeMinutes,
-        gasMinutes: draftRecipe.gasMinutes,
+        gasMinutes: gasBreakdown.equivalentGasMinutes,
         ovenTempCelsius: draftRecipe.ovenTempCelsius,
         packagingCost: draftRecipe.packagingCost,
         wastePercent: draftRecipe.wastePercent,
@@ -303,6 +401,10 @@ export function RecipeDetailView({
         cardFeePercent: draftRecipe.cardFeePercent,
         notes: draftRecipe.notes,
         photoPath: existingRecipe?.photoPath,
+        gasEquipment,
+        ovenMinutes: parsedOvenMinutes,
+        stoveMinutes: parsedStoveMinutes,
+        stoveGramsPer30Min: parsedStoveGrams,
       };
 
       if (isNew) {
@@ -722,11 +824,338 @@ export function RecipeDetailView({
             )}
           </section>
 
-          {/* Produção, Gás e Margens */}
+          {/* Consumo de Gás de Cozinha (Forno + Fogão) */}
+          <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Flame className="w-5 h-5 text-[#B91C4A] dark:text-[#E14B75] mt-0.5 shrink-0" />
+                <div>
+                  <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                    Consumo de Gás de Cozinha
+                  </h2>
+                  <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+                    Divida entre forno (massa) e fogão (recheio/cobertura)
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono tabular-nums text-sm font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                {formatBRL(gasBreakdown.totalGasCost)}
+              </span>
+            </div>
+
+            {/* Tipo e valor do botijão */}
+            <div className="grid sm:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Tipo do botijão
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCylinderTypeDraft(settings.gasCylinderType);
+                      setShowCylinderPicker(false);
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      !showCylinderPicker
+                        ? 'bg-[#FCEBF0] dark:bg-[#3B1925] border-[#B91C4A] dark:border-[#E14B75] text-[#9B153C] dark:text-[#F9D5DF]'
+                        : 'bg-[#FBF8F3] dark:bg-[#16100E] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                    }`}
+                  >
+                    {CYLINDER_LABELS[cylinderTypeDraft]}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCylinderPicker((v) => !v)}
+                    className="px-3 py-2 rounded-lg text-xs font-medium border border-[#E7DDD0] dark:border-[#3A2C26] bg-[#FBF8F3] dark:bg-[#16100E] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] text-[#6E5A50] dark:text-[#B9A69C] cursor-pointer"
+                  >
+                    {showCylinderPicker ? 'Fechar opções' : '+ Outro tipo'}
+                  </button>
+                </div>
+                {showCylinderPicker && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(['P5', 'P8', 'P13', 'P20', 'P45'] as GasCylinderType[]).map(
+                      (type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => {
+                            setCylinderTypeDraft(type);
+                            setShowCylinderPicker(false);
+                          }}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border cursor-pointer ${
+                            cylinderTypeDraft === type
+                              ? 'bg-[#B91C4A] border-[#B91C4A] text-white'
+                              : 'bg-[#FBF8F3] dark:bg-[#16100E] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                          }`}
+                        >
+                          {CYLINDER_LABELS[type]}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                  Valor do botijão (R$)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={cylinderPriceDraft}
+                  onChange={(e) => setCylinderPriceDraft(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                />
+              </div>
+            </div>
+
+            {/* Equipamento utilizado */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                Equipamento utilizado
+              </label>
+              <div className="grid grid-cols-3 p-1 rounded-lg bg-[#F5EFE6] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] gap-1">
+                {(
+                  [
+                    { value: 'OVEN', label: 'Forno' },
+                    { value: 'STOVE', label: 'Fogão' },
+                    { value: 'BOTH', label: 'Forno + Fogão' },
+                  ] as { value: GasEquipmentMode; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setGasEquipment(opt.value)}
+                    className={`py-2 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      gasEquipment === opt.value
+                        ? 'bg-[#B91C4A] text-white'
+                        : 'text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#2C1B14] dark:hover:text-[#F7F1EB]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Seção Forno */}
+            {(gasEquipment === 'OVEN' || gasEquipment === 'BOTH') && (
+              <div className="p-4 rounded-xl bg-[#FBF8F3] dark:bg-[#1A1310] border border-[#E7DDD0] dark:border-[#3A2C26] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                    Forno (Massa)
+                  </h3>
+                  <span className="font-mono tabular-nums text-xs font-medium text-[#B91C4A] dark:text-[#E14B75]">
+                    {formatNumber(gasBreakdown.ovenGramsPer30Min)}g / 30 min
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4 items-start">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                      Tempo forno (min)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={ovenMinutes}
+                      onChange={(e) => setOvenMinutes(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                      Temperatura
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOvenTempCelsius('180');
+                          setCustomOvenTemp(false);
+                        }}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-mono font-medium border cursor-pointer ${
+                          !customOvenTemp && parsedOvenTemp === 180
+                            ? 'bg-[#FCEBF0] dark:bg-[#3B1925] border-[#B91C4A] dark:border-[#E14B75] text-[#9B153C] dark:text-[#F9D5DF]'
+                            : 'bg-white dark:bg-[#211815] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                        }`}
+                      >
+                        180°C
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomOvenTemp(true)}
+                        className={`px-3.5 py-2 rounded-lg text-xs font-medium border cursor-pointer ${
+                          customOvenTemp || parsedOvenTemp !== 180
+                            ? 'bg-[#FCEBF0] dark:bg-[#3B1925] border-[#B91C4A] dark:border-[#E14B75] text-[#9B153C] dark:text-[#F9D5DF]'
+                            : 'bg-white dark:bg-[#211815] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                        }`}
+                      >
+                        Outra
+                      </button>
+                      {(customOvenTemp || parsedOvenTemp !== 180) && (
+                        <input
+                          type="number"
+                          min="100"
+                          max="320"
+                          step="5"
+                          value={ovenTempCelsius}
+                          onChange={(e) => setOvenTempCelsius(e.target.value)}
+                          aria-label="Temperatura do forno em Celsius"
+                          className="w-20 px-2.5 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-xs font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Seção Fogão */}
+            {(gasEquipment === 'STOVE' || gasEquipment === 'BOTH') && (
+              <div className="p-4 rounded-xl bg-[#FBF8F3] dark:bg-[#1A1310] border border-[#E7DDD0] dark:border-[#3A2C26] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+                    Fogão (Recheio e Cobertura)
+                  </h3>
+                  <span className="font-mono tabular-nums text-xs font-medium text-[#B91C4A] dark:text-[#E14B75]">
+                    {formatNumber(gasBreakdown.stoveGramsPer30Min)}g / 30 min
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4 items-start">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                      Tempo fogão (min)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={stoveMinutes}
+                      onChange={(e) => setStoveMinutes(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                      Média de consumo
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {STOVE_CONSUMPTION_PRESETS.map((preset) => {
+                        const active =
+                          !customStoveGrams &&
+                          parsedStoveGrams === preset.gramsPer30Min;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setStoveGramsPer30Min(String(preset.gramsPer30Min));
+                              setCustomStoveGrams(false);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                              active
+                                ? 'bg-[#FCEBF0] dark:bg-[#3B1925] border-[#B91C4A] dark:border-[#E14B75] text-[#9B153C] dark:text-[#F9D5DF]'
+                                : 'bg-white dark:bg-[#211815] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => setCustomStoveGrams(true)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                          customStoveGrams
+                            ? 'bg-[#FCEBF0] dark:bg-[#3B1925] border-[#B91C4A] dark:border-[#E14B75] text-[#9B153C] dark:text-[#F9D5DF]'
+                            : 'bg-white dark:bg-[#211815] border-[#E7DDD0] dark:border-[#3A2C26] text-[#6E5A50] dark:text-[#B9A69C]'
+                        }`}
+                      >
+                        Outro
+                      </button>
+                      {customStoveGrams && (
+                        <input
+                          type="number"
+                          min="30"
+                          max="400"
+                          step="5"
+                          value={stoveGramsPer30Min}
+                          onChange={(e) => setStoveGramsPer30Min(e.target.value)}
+                          aria-label="Gramas por 30 minutos no fogão"
+                          className="w-20 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-xs font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Resumo do consumo de gás */}
+            <div className="p-4 rounded-xl bg-[#F5EFE6] dark:bg-[#2A1F1B] border border-[#E7DDD0] dark:border-[#3A2C26] space-y-2 text-xs">
+              {(gasEquipment === 'OVEN' || gasEquipment === 'BOTH') && (
+                <div className="flex justify-between items-center">
+                  <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                    Forno ({parsedOvenTemp}°C · {gasBreakdown.ovenActiveMinutes} min): ~
+                    {formatNumber(Math.round(gasBreakdown.ovenGrams))} g
+                  </span>
+                  <span className="font-mono tabular-nums font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
+                    {formatBRL(gasBreakdown.ovenCost)}
+                  </span>
+                </div>
+              )}
+
+              {(gasEquipment === 'STOVE' || gasEquipment === 'BOTH') && (
+                <div className="flex justify-between items-center">
+                  <span className="text-[#6E5A50] dark:text-[#B9A69C]">
+                    Fogão ({formatNumber(gasBreakdown.stoveGramsPer30Min)}g/30m ·{' '}
+                    {gasBreakdown.stoveActiveMinutes} min): ~
+                    {formatNumber(Math.round(gasBreakdown.stoveGrams))} g
+                  </span>
+                  <span className="font-mono tabular-nums font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
+                    {formatBRL(gasBreakdown.stoveCost)}
+                  </span>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-[#E7DDD0] dark:border-[#3A2C26] flex items-end justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-sm text-[#2C1B14] dark:text-[#F7F1EB]">
+                    Consumo total estimado:{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatNumber(Math.round(gasBreakdown.totalGrams))} g
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C] font-mono tabular-nums">
+                    {cylinderTypeDraft}: {formatBRL(gasBreakdown.costPerKg)}/kg · Total{' '}
+                    {gasBreakdown.totalMinutes} min
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
+                    Custo do gás
+                  </p>
+                  <p className="font-mono tabular-nums text-base font-bold text-[#9B153C] dark:text-[#F8B4C8]">
+                    {formatBRL(gasBreakdown.totalGasCost)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Mão de obra e margens */}
           <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
-                Mão de obra, gás e margens
+                Mão de obra, embalagem e margens
               </h2>
               <button
                 type="button"
@@ -757,44 +1186,6 @@ export function RecipeDetailView({
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
-                  Tempo de forno/gás (min)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={gasMinutes}
-                  onChange={(e) => setGasMinutes(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
-                />
-                <p className="text-[11px] font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C]">
-                  Gás: {formatBRL(breakdown.gasCost)}
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
-                  Temperatura do forno (°C)
-                </label>
-                <input
-                  type="number"
-                  min="100"
-                  max="320"
-                  step="5"
-                  value={ovenTempCelsius}
-                  onChange={(e) => setOvenTempCelsius(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
-                />
-                <p className="text-[11px] font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C] flex items-center gap-1">
-                  <Flame className="w-3 h-3 text-[#B91C4A]" />
-                  {formatNumber(gasPreview.gramsPer30Min)} g / 30 min
-                </p>
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-5 gap-4 pt-2 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
                   Embalagem (R$)
                 </label>
                 <input
@@ -803,7 +1194,7 @@ export function RecipeDetailView({
                   step="0.01"
                   value={packagingCost}
                   onChange={(e) => setPackagingCost(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
                 />
               </div>
 
@@ -818,10 +1209,12 @@ export function RecipeDetailView({
                   step="0.5"
                   value={wastePercent}
                   onChange={(e) => setWastePercent(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
                 />
               </div>
+            </div>
 
+            <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
                   Indiretos (%)
@@ -912,7 +1305,13 @@ export function RecipeDetailView({
             </div>
             <div className="flex justify-between">
               <span className="text-[#6E5A50] dark:text-[#B9A69C]">
-                Gás ({breakdown.effectiveGasMinutes} min · {draftRecipe.ovenTempCelsius}°C)
+                Gás (
+                {gasEquipment === 'BOTH'
+                  ? `Forno + Fogão · ${gasBreakdown.totalMinutes} min`
+                  : gasEquipment === 'STOVE'
+                    ? `Fogão · ${gasBreakdown.stoveActiveMinutes} min`
+                    : `Forno ${parsedOvenTemp}°C · ${gasBreakdown.ovenActiveMinutes} min`}
+                )
               </span>
               <span className="font-mono tabular-nums">
                 {formatBRL(breakdown.gasCost)}

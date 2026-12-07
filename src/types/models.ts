@@ -2,6 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type MeasurementUnit = 'g' | 'kg' | 'ml' | 'L' | 'un';
 export type GasCylinderType = 'P5' | 'P8' | 'P13' | 'P20' | 'P45';
+export type GasEquipmentMode = 'OVEN' | 'STOVE' | 'BOTH';
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 export type RecipeItemType = 'INGREDIENT' | 'PRODUCT';
 
@@ -53,6 +54,10 @@ export interface Recipe {
   cardFeePercent: number;
   notes: string;
   photoPath?: string;
+  gasEquipment?: GasEquipmentMode;
+  ovenMinutes?: number;
+  stoveMinutes?: number;
+  stoveGramsPer30Min?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

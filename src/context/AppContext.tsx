@@ -29,9 +29,11 @@ import {
   DEFAULT_INGREDIENT_CATEGORIES,
   DEFAULT_PRODUCT_CATEGORIES,
 } from '../lib/pricing';
+import { loadGasSplit } from '../lib/gasSplitStorage';
 import type {
   BusinessSettings,
   GasCylinderType,
+  GasEquipmentMode,
   Ingredient,
   MeasurementUnit,
   Quote,
@@ -273,6 +275,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setRecipes(
           snap.docs.map((docSnap) => {
             const d = docSnap.data();
+            const rawGasMinutes = Number(d.gasMinutes) || 0;
+            const localSplit = loadGasSplit(uid, docSnap.id, rawGasMinutes);
+            const remoteEquipment: GasEquipmentMode | undefined =
+              d.gasEquipment === 'OVEN' ||
+              d.gasEquipment === 'STOVE' ||
+              d.gasEquipment === 'BOTH'
+                ? d.gasEquipment
+                : undefined;
+
             return {
               id: docSnap.id,
               userId: typeof d.userId === 'string' ? d.userId : uid,
@@ -281,7 +292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               yieldQuantity: Number(d.yieldQuantity) || 1,
               yieldUnit: String(d.yieldUnit ?? 'un'),
               prepTimeMinutes: Number(d.prepTimeMinutes) || 0,
-              gasMinutes: Number(d.gasMinutes) || 0,
+              gasMinutes: rawGasMinutes,
               ovenTempCelsius: Number(d.ovenTempCelsius) || 180,
               packagingCost: Number(d.packagingCost) || 0,
               wastePercent: Number(d.wastePercent) || 0,
@@ -290,6 +301,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
               cardFeePercent: Number(d.cardFeePercent) || 0,
               notes: String(d.notes ?? ''),
               photoPath: typeof d.photoPath === 'string' ? d.photoPath : undefined,
+              gasEquipment: remoteEquipment ?? localSplit?.gasEquipment,
+              ovenMinutes:
+                typeof d.ovenMinutes === 'number'
+                  ? d.ovenMinutes
+                  : localSplit?.ovenMinutes,
+              stoveMinutes:
+                typeof d.stoveMinutes === 'number'
+                  ? d.stoveMinutes
+                  : localSplit?.stoveMinutes,
+              stoveGramsPer30Min:
+                typeof d.stoveGramsPer30Min === 'number'
+                  ? d.stoveGramsPer30Min
+                  : localSplit?.stoveGramsPer30Min,
               createdAt: (d.createdAt as Timestamp | undefined) ?? null,
               updatedAt: (d.updatedAt as Timestamp | undefined) ?? null,
             };

@@ -18,6 +18,7 @@ import type {
 } from '../types/models';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firebaseErrors';
+import { removeGasSplit, saveGasSplit } from './gasSplitStorage';
 import { calculateGasCostPerMinute } from './pricing';
 
 function clamp(value: number, min: number, max: number): number {
@@ -172,6 +173,19 @@ export async function createRecipe(
 
   try {
     const docRef = await addDoc(collection(db, 'users', uid, 'recipes'), payload);
+    if (
+      data.gasEquipment !== undefined ||
+      data.ovenMinutes !== undefined ||
+      data.stoveMinutes !== undefined
+    ) {
+      saveGasSplit(uid, docRef.id, {
+        gasEquipment: data.gasEquipment ?? 'OVEN',
+        ovenMinutes: Math.max(0, Math.round(data.ovenMinutes ?? data.gasMinutes ?? 0)),
+        stoveMinutes: Math.max(0, Math.round(data.stoveMinutes ?? 0)),
+        stoveGramsPer30Min: Math.max(30, Math.min(400, data.stoveGramsPer30Min ?? 100)),
+        equivalentGasMinutes: Math.max(0, Math.round(data.gasMinutes)),
+      });
+    }
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -207,6 +221,19 @@ export async function updateRecipe(
 
   try {
     await updateDoc(doc(db, 'users', uid, 'recipes', id), payload);
+    if (
+      data.gasEquipment !== undefined ||
+      data.ovenMinutes !== undefined ||
+      data.stoveMinutes !== undefined
+    ) {
+      saveGasSplit(uid, id, {
+        gasEquipment: data.gasEquipment ?? 'OVEN',
+        ovenMinutes: Math.max(0, Math.round(data.ovenMinutes ?? data.gasMinutes ?? 0)),
+        stoveMinutes: Math.max(0, Math.round(data.stoveMinutes ?? 0)),
+        stoveGramsPer30Min: Math.max(30, Math.min(400, data.stoveGramsPer30Min ?? 100)),
+        equivalentGasMinutes: Math.max(0, Math.round(data.gasMinutes)),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -232,6 +259,10 @@ export async function duplicateRecipe(
     cardFeePercent: source.cardFeePercent,
     notes: source.notes,
     photoPath: source.photoPath,
+    gasEquipment: source.gasEquipment,
+    ovenMinutes: source.ovenMinutes,
+    stoveMinutes: source.stoveMinutes,
+    stoveGramsPer30Min: source.stoveGramsPer30Min,
   });
 
   if (sourceItems.length > 0) {
@@ -284,6 +315,7 @@ export async function deleteRecipeAndItems(
       batch.delete(doc(db, 'users', uid, 'recipe_items', item.id));
     }
     await batch.commit();
+    removeGasSplit(uid, recipeId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
