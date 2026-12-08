@@ -15,6 +15,7 @@ import {
   formatNumber,
   formatQuoteWhatsAppMessage,
 } from '../lib/pricing';
+import { RecipePhoto } from './RecipePhoto';
 
 export function DashboardView() {
   const {
@@ -277,12 +278,22 @@ export function DashboardView() {
                         className="hover:bg-[#FBF8F3] dark:hover:bg-[#2A1F1B] transition-colors cursor-pointer"
                       >
                         <td className="py-3.5 px-6">
-                          <div className="font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
-                            {recipe.name}
-                          </div>
-                          <div className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
-                            {recipe.category} · {formatNumber(recipe.yieldQuantity)}{' '}
-                            {recipe.yieldUnit}
+                          <div className="flex items-center gap-3 min-w-0">
+                            <RecipePhoto
+                              photoPath={recipe.photoPath}
+                              alt={recipe.name}
+                              containerClassName="w-10 h-10 rounded-lg overflow-hidden bg-[#F5EFE6] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] shrink-0"
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-[#2C1B14] dark:text-[#F7F1EB] truncate">
+                                {recipe.name}
+                              </div>
+                              <div className="text-xs text-[#6E5A50] dark:text-[#B9A69C] truncate">
+                                {recipe.category} · {formatNumber(recipe.yieldQuantity)}{' '}
+                                {recipe.yieldUnit}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#6E5A50] dark:text-[#B9A69C]">

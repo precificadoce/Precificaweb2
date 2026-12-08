@@ -11,6 +11,7 @@ import {
   formatNumber,
 } from '../lib/pricing';
 import { RecipeDetailView } from './RecipeDetailView';
+import { RecipePhoto } from './RecipePhoto';
 
 export function RecipesView() {
   const {
@@ -177,99 +178,109 @@ export function RecipesView() {
             return (
               <div
                 key={recipe.id}
-                className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-5 flex flex-col justify-between gap-4 hover:border-[#C7B8A5] dark:hover:border-[#524038] transition-colors"
+                className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl overflow-hidden flex flex-col justify-between hover:border-[#C7B8A5] dark:hover:border-[#524038] transition-colors group"
               >
-                <div
+                <RecipePhoto
+                  photoPath={recipe.photoPath}
+                  alt={recipe.name}
                   onClick={() => setSelectedRecipeId(recipe.id)}
-                  className="space-y-3 cursor-pointer"
-                >
-                  <div>
-                    <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
-                      {recipe.category} · {formatNumber(recipe.yieldQuantity)}{' '}
-                      {recipe.yieldUnit} · {itemCount}{' '}
-                      {itemCount === 1 ? 'item' : 'itens'}
-                    </p>
-                    <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB] mt-1">
-                      {recipe.name}
-                    </h2>
-                  </div>
+                  containerClassName="h-44 w-full overflow-hidden bg-[#F5EFE6] dark:bg-[#16100E] border-b border-[#E7DDD0] dark:border-[#3A2C26] cursor-pointer shrink-0"
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                />
 
-                  <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
-                    <div>
-                      <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
-                        Custo un.
-                      </p>
-                      <p className="font-mono tabular-nums text-sm font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
-                        {formatBRL(breakdown.unitCost)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
-                        Preço cartão
-                      </p>
-                      <p className="font-mono tabular-nums text-sm font-semibold text-[#B91C4A] dark:text-[#E14B75]">
-                        {formatBRL(breakdown.finalSellingUnit)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
-                        Lucro un.
-                      </p>
-                      <p className="font-mono tabular-nums text-sm font-medium text-[#15803D] dark:text-[#4ADE80]">
-                        {formatBRL(unitProfit)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
-                  <button
-                    type="button"
+                <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                  <div
                     onClick={() => setSelectedRecipeId(recipe.id)}
-                    className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer"
+                    className="space-y-3 cursor-pointer"
                   >
-                    Abrir ficha técnica
-                  </button>
+                    <div>
+                      <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+                        {recipe.category} · {formatNumber(recipe.yieldQuantity)}{' '}
+                        {recipe.yieldUnit} · {itemCount}{' '}
+                        {itemCount === 1 ? 'item' : 'itens'}
+                      </p>
+                      <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB] mt-1">
+                        {recipe.name}
+                      </h2>
+                    </div>
 
-                  <div className="flex items-center gap-1">
+                    <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
+                      <div>
+                        <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
+                          Custo un.
+                        </p>
+                        <p className="font-mono tabular-nums text-sm font-medium text-[#2C1B14] dark:text-[#F7F1EB]">
+                          {formatBRL(breakdown.unitCost)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
+                          Preço cartão
+                        </p>
+                        <p className="font-mono tabular-nums text-sm font-semibold text-[#B91C4A] dark:text-[#E14B75]">
+                          {formatBRL(breakdown.finalSellingUnit)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-[#6E5A50] dark:text-[#B9A69C]">
+                          Lucro un.
+                        </p>
+                        <p className="font-mono tabular-nums text-sm font-medium text-[#15803D] dark:text-[#4ADE80]">
+                          {formatBRL(unitProfit)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-[#E7DDD0] dark:border-[#3A2C26]">
                     <button
                       type="button"
-                      onClick={() => void handleDuplicate(recipe.id)}
-                      title="Duplicar receita"
-                      aria-label={`Duplicar ${recipe.name}`}
-                      className="p-1.5 rounded-lg text-[#6E5A50] dark:text-[#B9A69C] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] cursor-pointer"
+                      onClick={() => setSelectedRecipeId(recipe.id)}
+                      className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      Abrir ficha técnica
                     </button>
 
-                    {confirmDeleteId === recipe.id ? (
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(recipe.id)}
-                          className="px-2 py-1 rounded bg-[#B91C1C] text-white text-[11px] font-medium cursor-pointer"
-                        >
-                          Confirmar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-1.5 py-1 text-[11px] text-[#6E5A50] cursor-pointer"
-                        >
-                          Não
-                        </button>
-                      </div>
-                    ) : (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteId(recipe.id)}
-                        title="Excluir receita"
-                        aria-label={`Excluir ${recipe.name}`}
-                        className="p-1.5 rounded-lg text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#B91C1C] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1616] cursor-pointer"
+                        onClick={() => void handleDuplicate(recipe.id)}
+                        title="Duplicar receita"
+                        aria-label={`Duplicar ${recipe.name}`}
+                        className="p-1.5 rounded-lg text-[#6E5A50] dark:text-[#B9A69C] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Copy className="w-3.5 h-3.5" />
                       </button>
-                    )}
+
+                      {confirmDeleteId === recipe.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(recipe.id)}
+                            className="px-2 py-1 rounded bg-[#B91C1C] text-white text-[11px] font-medium cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-1.5 py-1 text-[11px] text-[#6E5A50] cursor-pointer"
+                          >
+                            Não
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(recipe.id)}
+                          title="Excluir receita"
+                          aria-label={`Excluir ${recipe.name}`}
+                          className="p-1.5 rounded-lg text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#B91C1C] dark:hover:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#2C1616] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, Copy, Flame, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Flame, Plus, Save, Trash2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getSafeRecipePhotoSrc } from '../lib/recipeImage';
+import { RecipePhoto } from './RecipePhoto';
 import {
   addRecipeItem,
   createRecipe,
@@ -103,6 +105,12 @@ export function RecipeDetailView({
 
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+
+  const safePhotoSrc = useMemo(
+    () => getSafeRecipePhotoSrc(existingRecipe?.photoPath),
+    [existingRecipe?.photoPath],
+  );
 
   useEffect(() => {
     setCylinderTypeDraft(settings.gasCylinderType);
@@ -485,6 +493,13 @@ export function RecipeDetailView({
             <ArrowLeft className="w-4 h-4" />
             Voltar
           </button>
+          <RecipePhoto
+            photoPath={existingRecipe?.photoPath}
+            alt={name || 'Foto da receita'}
+            onClick={() => setPhotoModalOpen(true)}
+            containerClassName="w-11 h-11 rounded-lg overflow-hidden bg-[#F5EFE6] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] shrink-0 cursor-pointer"
+            className="w-full h-full object-cover"
+          />
           <div className="min-w-0">
             <h1 className="font-display text-xl sm:text-2xl font-semibold text-[#2C1B14] dark:text-[#F7F1EB] truncate">
               {isNew ? 'Nova Receita' : name || 'Ficha Técnica'}
@@ -559,85 +574,99 @@ export function RecipeDetailView({
               Identificação e rendimento
             </h2>
 
-            <div className="grid sm:grid-cols-2 gap-4 items-end">
-              <div className="space-y-1.5 sm:col-span-2">
-                <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
-                  Nome do produto ou massa base
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex.: Bolo Red Velvet 20cm ou Brigadeiro Gourmet"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
-                />
-              </div>
+            <div className="flex flex-col sm:flex-row gap-5 items-start">
+              <RecipePhoto
+                photoPath={existingRecipe?.photoPath}
+                alt={name || 'Foto do produto'}
+                onClick={() => setPhotoModalOpen(true)}
+                containerClassName="w-full h-48 sm:w-40 sm:h-40 rounded-xl overflow-hidden bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] shrink-0 cursor-pointer relative group"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              >
+                <span className="absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/70 to-transparent text-[11px] font-medium text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                  Ampliar foto
+                </span>
+              </RecipePhoto>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap">
-                    Categoria
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewCategory((v) => !v)}
-                    className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    {showNewCategory ? 'Escolher existente' : '+ Nova categoria'}
-                  </button>
-                </div>
-                {showNewCategory ? (
-                  <input
-                    type="text"
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    placeholder="Nome da nova categoria"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
-                  />
-                ) : (
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 items-end">
-                <div className="space-y-1.5">
-                  <label
-                    title="Valor entre 1 e 100.000"
-                    className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap"
-                  >
-                    Rendimento
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="100000"
-                    step="any"
-                    value={yieldQuantity}
-                    onChange={(e) => setYieldQuantity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap truncate">
-                    Unidade (un, g...)
+              <div className="grid sm:grid-cols-2 gap-4 items-end flex-1 min-w-0 w-full">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Nome do produto ou massa base
                   </label>
                   <input
                     type="text"
-                    value={yieldUnit}
-                    onChange={(e) => setYieldUnit(e.target.value)}
-                    placeholder="un"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ex.: Bolo Red Velvet 20cm ou Brigadeiro Gourmet"
                     className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap">
+                      Categoria
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCategory((v) => !v)}
+                      className="text-xs font-medium text-[#B91C4A] dark:text-[#E14B75] hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      {showNewCategory ? 'Escolher existente' : '+ Nova categoria'}
+                    </button>
+                  </div>
+                  {showNewCategory ? (
+                    <input
+                      type="text"
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      placeholder="Nome da nova categoria"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                    />
+                  ) : (
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 items-end">
+                  <div className="space-y-1.5">
+                    <label
+                      title="Valor entre 1 e 100.000"
+                      className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap"
+                    >
+                      Rendimento
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100000"
+                      step="any"
+                      value={yieldQuantity}
+                      onChange={(e) => setYieldQuantity(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm font-mono tabular-nums focus:outline-none focus:border-[#B91C4A]"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C] whitespace-nowrap truncate">
+                      Unidade (un, g...)
+                    </label>
+                    <input
+                      type="text"
+                      value={yieldUnit}
+                      onChange={(e) => setYieldUnit(e.target.value)}
+                      placeholder="un"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1405,6 +1434,34 @@ export function RecipeDetailView({
           </div>
         </aside>
       </div>
+
+      {photoModalOpen && safePhotoSrc && (
+        <div
+          onClick={() => setPhotoModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-2xl w-full flex flex-col items-center gap-3"
+          >
+            <button
+              type="button"
+              onClick={() => setPhotoModalOpen(false)}
+              aria-label="Fechar imagem"
+              className="self-end inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              Fechar
+            </button>
+            <img
+              src={safePhotoSrc}
+              alt={name || 'Foto do produto'}
+              referrerPolicy="no-referrer"
+              className="max-h-[82vh] w-auto max-w-full rounded-xl object-contain border border-white/15"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
