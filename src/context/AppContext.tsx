@@ -32,6 +32,7 @@ import {
 import { loadGasSplit } from '../lib/gasSplitStorage';
 import type {
   BusinessSettings,
+  FinancialEntry,
   GasCylinderType,
   GasEquipmentMode,
   Ingredient,
@@ -43,7 +44,13 @@ import type {
   ThemeMode,
 } from '../types/models';
 
-export type AppTab = 'dashboard' | 'recipes' | 'ingredients' | 'quotes' | 'settings';
+export type AppTab =
+  | 'dashboard'
+  | 'cashier'
+  | 'recipes'
+  | 'ingredients'
+  | 'quotes'
+  | 'settings';
 
 interface AppContextValue {
   user: User | null;
@@ -59,6 +66,7 @@ interface AppContextValue {
   recipeItems: RecipeItem[];
   quotes: Quote[];
   quoteItems: QuoteItem[];
+  financialEntries: FinancialEntry[];
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   selectedRecipeId: string | null;
@@ -106,6 +114,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [recipeItems, setRecipeItems] = useState<RecipeItem[]>([]);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
+  const [financialEntries, setFinancialEntries] = useState<FinancialEntry[]>([]);
 
   const [loadedFlags, setLoadedFlags] = useState({
     settings: false,
@@ -114,6 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     recipeItems: false,
     quotes: false,
     quoteItems: false,
+    financialEntries: false,
   });
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -165,6 +175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setRecipeItems([]);
         setQuotes([]);
         setQuoteItems([]);
+        setFinancialEntries([]);
         setLoadedFlags({
           settings: false,
           ingredients: false,
@@ -172,6 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           recipeItems: false,
           quotes: false,
           quoteItems: false,
+          financialEntries: false,
         });
       }
     });
@@ -252,6 +264,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
               packageQuantity: Number(d.packageQuantity) || 1,
               packageUnit: normalizeUnit(d.packageUnit),
               packagePrice: Number(d.packagePrice) || 0,
+              brand: typeof d.brand === 'string' && d.brand.trim() ? d.brand.trim() : undefined,
+              purchaseLocation:
+                typeof d.purchaseLocation === 'string' && d.purchaseLocation.trim()
+                  ? d.purchaseLocation.trim()
+                  : undefined,
               createdAt: (d.createdAt as Timestamp | undefined) ?? null,
               updatedAt: (d.updatedAt as Timestamp | undefined) ?? null,
             };
@@ -426,6 +443,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
     );
 
+    const financialPath = `users/${uid}/financial_entries`;
+    const unsubFinancial = onSnapshot(
+      query(collection(db, 'users', uid, 'financial_entries'), orderBy('entryDate', 'desc')),
+      (snap) => {
+        setFinancialEntries(
+          snap.docs.map((docSnap) => {
+            const d = docSnap.data();
+            const entryDate = String(d.entryDate ?? '');
+            const monthKey =
+              typeof d.monthKey === 'string' && /^\d{4}-\d{2}$/.test(d.monthKey)
+                ? d.monthKey
+                : entryDate.slice(0, 7);
+            const rawUnit = d.packageUnit;
+            const packageUnit =
+              rawUnit === 'g' ||
+              rawUnit === 'kg' ||
+              rawUnit === 'ml' ||
+              rawUnit === 'L' ||
+              rawUnit === 'un'
+                ? rawUnit
+                : undefined;
+
+            return {
+              id: docSnap.id,
+              userId: typeof d.userId === 'string' ? d.userId : uid,
+              type: d.type === 'INCOME' ? 'INCOME' : 'EXPENSE',
+              granularity: d.granularity === 'MONTHLY' ? 'MONTHLY' : 'DAILY',
+              monthKey,
+              entryDate,
+              title: String(d.title ?? ''),
+              category: String(d.category ?? 'Outros'),
+              amount: Number(d.amount) || 0,
+              ingredientId:
+                typeof d.ingredientId === 'string' && d.ingredientId.trim()
+                  ? d.ingredientId.trim()
+                  : undefined,
+              purchasedQuantity:
+                typeof d.purchasedQuantity === 'number' && d.purchasedQuantity > 0
+                  ? d.purchasedQuantity
+                  : undefined,
+              packageQuantity:
+                typeof d.packageQuantity === 'number' && d.packageQuantity > 0
+                  ? d.packageQuantity
+                  : undefined,
+              packageUnit,
+              brand:
+                typeof d.brand === 'string' && d.brand.trim()
+                  ? d.brand.trim()
+                  : undefined,
+              purchaseLocation:
+                typeof d.purchaseLocation === 'string' && d.purchaseLocation.trim()
+                  ? d.purchaseLocation.trim()
+                  : undefined,
+              notes:
+                typeof d.notes === 'string' && d.notes.trim()
+                  ? d.notes.trim()
+                  : undefined,
+              createdAt: (d.createdAt as Timestamp | undefined) ?? null,
+              updatedAt: (d.updatedAt as Timestamp | undefined) ?? null,
+            };
+          }),
+        );
+        setLoadedFlags((prev) => ({ ...prev, financialEntries: true }));
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, financialPath);
+        } catch (err) {
+          setAsyncError(err instanceof Error ? err : new Error(String(err)));
+        }
+      },
+    );
+
     return () => {
       unsubSettings();
       unsubIngredients();
@@ -433,6 +523,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       unsubRecipeItems();
       unsubQuotes();
       unsubQuoteItems();
+      unsubFinancial();
     };
   }, [authReady, user]);
 
@@ -464,7 +555,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loadedFlags.recipes &&
       loadedFlags.recipeItems &&
       loadedFlags.quotes &&
-      loadedFlags.quoteItems
+      loadedFlags.quoteItems &&
+      loadedFlags.financialEntries
     );
   }, [user, loadedFlags]);
 
@@ -483,6 +575,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       recipeItems,
       quotes,
       quoteItems,
+      financialEntries,
       activeTab,
       setActiveTab,
       selectedRecipeId,
@@ -506,6 +599,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       recipeItems,
       quotes,
       quoteItems,
+      financialEntries,
       activeTab,
       selectedRecipeId,
       selectedQuoteId,

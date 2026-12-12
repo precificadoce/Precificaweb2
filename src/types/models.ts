@@ -25,6 +25,9 @@ export interface BusinessSettings {
   updatedAt?: Timestamp | null;
 }
 
+export type FinancialEntryType = 'INCOME' | 'EXPENSE';
+export type FinancialGranularity = 'DAILY' | 'MONTHLY';
+
 export interface Ingredient {
   id: string;
   userId: string;
@@ -33,6 +36,29 @@ export interface Ingredient {
   packageQuantity: number;
   packageUnit: MeasurementUnit;
   packagePrice: number;
+  brand?: string;
+  purchaseLocation?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface FinancialEntry {
+  id: string;
+  userId: string;
+  type: FinancialEntryType;
+  granularity: FinancialGranularity;
+  monthKey: string; // yyyy-MM
+  entryDate: string; // yyyy-MM-dd
+  title: string;
+  category: string;
+  amount: number;
+  ingredientId?: string;
+  purchasedQuantity?: number;
+  packageQuantity?: number;
+  packageUnit?: MeasurementUnit;
+  brand?: string;
+  purchaseLocation?: string;
+  notes?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

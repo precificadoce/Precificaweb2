@@ -7,6 +7,7 @@ import {
   FileText,
   Package,
   Plus,
+  Wallet,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -25,6 +26,7 @@ export function DashboardView() {
     recipeItems,
     quotes,
     quoteItems,
+    financialEntries,
     setActiveTab,
     setSelectedRecipeId,
     setSelectedQuoteId,
@@ -32,6 +34,22 @@ export function DashboardView() {
   } = useApp();
 
   const [copiedQuoteId, setCopiedQuoteId] = useState<string | null>(null);
+
+  const currentMonthSummary = useMemo(() => {
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let income = 0;
+    let expense = 0;
+    let count = 0;
+    for (const entry of financialEntries) {
+      if (entry.monthKey === monthKey) {
+        count += 1;
+        if (entry.type === 'INCOME') income += entry.amount;
+        else expense += entry.amount;
+      }
+    }
+    return { income, expense, net: income - expense, count };
+  }, [financialEntries]);
 
   const recipeBreakdowns = useMemo(() => {
     return recipes.map((recipe) => ({
@@ -173,6 +191,58 @@ export function DashboardView() {
           </p>
         </div>
       </div>
+
+      {/* Resumo mensal do Caixa */}
+      <section className="bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] rounded-xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-[#B91C4A] dark:text-[#E14B75]" />
+            <h2 className="font-display text-lg font-semibold text-[#2C1B14] dark:text-[#F7F1EB]">
+              Caixa do mês atual
+            </h2>
+          </div>
+          <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
+            {currentMonthSummary.count}{' '}
+            {currentMonthSummary.count === 1 ? 'lançamento registrado' : 'lançamentos registrados'} neste mês
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 sm:gap-8">
+          <div>
+            <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">Receitas</p>
+            <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-[#15803D] dark:text-[#4ADE80]">
+              {formatBRL(currentMonthSummary.income)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">Despesas</p>
+            <p className="font-mono tabular-nums text-base sm:text-lg font-semibold text-[#B91C1C] dark:text-[#F87171]">
+              {formatBRL(currentMonthSummary.expense)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">Saldo</p>
+            <p
+              className={`font-mono tabular-nums text-base sm:text-lg font-semibold ${
+                currentMonthSummary.net >= 0
+                  ? 'text-[#15803D] dark:text-[#4ADE80]'
+                  : 'text-[#B91C1C] dark:text-[#F87171]'
+              }`}
+            >
+              {formatBRL(currentMonthSummary.net)}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('cashier')}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[#E7DDD0] dark:border-[#3A2C26] hover:bg-[#F5EFE6] dark:hover:bg-[#2A1F1B] text-sm font-medium text-[#2C1B14] dark:text-[#F7F1EB] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Abrir Caixa
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </section>
 
       {/* Onboarding caso não haja receitas nem insumos ainda */}
       {recipes.length === 0 && ingredients.length === 0 && (

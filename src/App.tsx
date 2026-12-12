@@ -1,4 +1,5 @@
 import { AppShell } from './components/AppShell';
+import { CashierView } from './components/CashierView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { IngredientsView } from './components/IngredientsView';
@@ -48,6 +49,7 @@ function AppContent() {
       ) : (
         <>
           {activeTab === 'dashboard' && <DashboardView />}
+          {activeTab === 'cashier' && <CashierView />}
           {activeTab === 'recipes' && <RecipesView />}
           {activeTab === 'ingredients' && <IngredientsView />}
           {activeTab === 'quotes' && <QuotesView />}

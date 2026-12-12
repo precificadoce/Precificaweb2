@@ -47,6 +47,8 @@ export function IngredientsView() {
   const [packageQuantity, setPackageQuantity] = useState('1000');
   const [packageUnit, setPackageUnit] = useState<MeasurementUnit>('g');
   const [packagePrice, setPackagePrice] = useState('0');
+  const [brand, setBrand] = useState('');
+  const [purchaseLocation, setPurchaseLocation] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -68,7 +70,9 @@ export function IngredientsView() {
       const matchesSearch =
         !q ||
         ing.name.toLowerCase().includes(q) ||
-        ing.category.toLowerCase().includes(q);
+        ing.category.toLowerCase().includes(q) ||
+        (ing.brand ?? '').toLowerCase().includes(q) ||
+        (ing.purchaseLocation ?? '').toLowerCase().includes(q);
       return matchesCat && matchesSearch;
     });
   }, [ingredients, selectedCategory, searchTerm]);
@@ -82,6 +86,8 @@ export function IngredientsView() {
     setPackageQuantity('1000');
     setPackageUnit('g');
     setPackagePrice('');
+    setBrand('');
+    setPurchaseLocation('');
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -95,6 +101,8 @@ export function IngredientsView() {
     setPackageQuantity(String(ing.packageQuantity));
     setPackageUnit(ing.packageUnit);
     setPackagePrice(String(ing.packagePrice));
+    setBrand(ing.brand || '');
+    setPurchaseLocation(ing.purchaseLocation || '');
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -162,6 +170,8 @@ export function IngredientsView() {
           packageQuantity: qty,
           packageUnit,
           packagePrice: price,
+          brand: brand.trim() || undefined,
+          purchaseLocation: purchaseLocation.trim() || undefined,
         });
         showToast('Insumo atualizado.');
       } else {
@@ -171,6 +181,8 @@ export function IngredientsView() {
           packageQuantity: qty,
           packageUnit,
           packagePrice: price,
+          brand: brand.trim() || undefined,
+          purchaseLocation: purchaseLocation.trim() || undefined,
         });
         showToast('Insumo cadastrado.');
       }
@@ -232,7 +244,7 @@ export function IngredientsView() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar insumo ou categoria..."
+            placeholder="Buscar insumo, marca, local ou categoria..."
             className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm text-[#2C1B14] dark:text-[#F7F1EB] placeholder:text-[#9A8579] focus:outline-none focus:border-[#B91C4A] dark:focus:border-[#E14B75]"
           />
         </div>
@@ -313,6 +325,8 @@ export function IngredientsView() {
                         </div>
                         <div className="text-xs text-[#6E5A50] dark:text-[#B9A69C]">
                           {ing.category}
+                          {ing.brand && ` · ${ing.brand}`}
+                          {ing.purchaseLocation && ` · ${ing.purchaseLocation}`}
                           {usedInCount > 0 &&
                             ` · Usado em ${usedInCount} ${usedInCount === 1 ? 'receita' : 'receitas'}`}
                         </div>
@@ -502,6 +516,34 @@ export function IngredientsView() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Marca (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={brand}
+                    onChange={(e) => setBrand(e.target.value)}
+                    placeholder="Ex.: Nestlé, Piracanjuba"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#6E5A50] dark:text-[#B9A69C]">
+                    Onde foi comprado (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={purchaseLocation}
+                    onChange={(e) => setPurchaseLocation(e.target.value)}
+                    placeholder="Ex.: Atacadão, Assaí"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#FBF8F3] dark:bg-[#16100E] border border-[#E7DDD0] dark:border-[#3A2C26] text-sm focus:outline-none focus:border-[#B91C4A]"
+                  />
                 </div>
               </div>
 

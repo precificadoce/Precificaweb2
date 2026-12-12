@@ -52,6 +52,8 @@
         "packageQuantity": { "type": "number" },
         "packageUnit": { "type": "string", "enum": ["g", "kg", "ml", "L", "un"] },
         "packagePrice": { "type": "number" },
+        "brand": { "type": "string", "maxLength": 100 },
+        "purchaseLocation": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -185,6 +187,42 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FinancialEntry": {
+      "title": "FinancialEntry",
+      "description": "Lançamento financeiro (receita ou despesa) no Caixa mensal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "granularity": { "type": "string", "enum": ["DAILY", "MONTHLY"] },
+        "monthKey": { "type": "string", "maxLength": 7 },
+        "entryDate": { "type": "string", "maxLength": 10 },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "amount": { "type": "number" },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "purchasedQuantity": { "type": "number" },
+        "packageQuantity": { "type": "number" },
+        "packageUnit": { "type": "string", "enum": ["g", "kg", "ml", "L", "un"] },
+        "brand": { "type": "string", "maxLength": 100 },
+        "purchaseLocation": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "type",
+        "granularity",
+        "monthKey",
+        "entryDate",
+        "title",
+        "category",
+        "amount",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -211,6 +249,10 @@
     "/users/{uid}/quote_items/{id}": {
       "schema": { "$ref": "#/entities/QuoteItem" },
       "description": "Itens dos orçamentos."
+    },
+    "/users/{uid}/financial_entries/{id}": {
+      "schema": { "$ref": "#/entities/FinancialEntry" },
+      "description": "Lançamentos financeiros (receitas e despesas) do Caixa."
     }
   }
 }

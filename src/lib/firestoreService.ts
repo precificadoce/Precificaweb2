@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   serverTimestamp,
   setDoc,
@@ -10,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import type {
   BusinessSettings,
+  FinancialEntry,
   Ingredient,
   Quote,
   QuoteItem,
@@ -97,17 +99,25 @@ export async function createIngredient(
   data: Omit<Ingredient, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
 ): Promise<string> {
   const path = `users/${uid}/ingredients`;
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    name: data.name.trim(),
+    category: data.category.trim() || 'Outros',
+    packageQuantity: Math.max(0.0001, data.packageQuantity),
+    packageUnit: data.packageUnit,
+    packagePrice: Math.max(0, data.packagePrice),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (data.brand && data.brand.trim()) {
+    payload.brand = data.brand.trim();
+  }
+  if (data.purchaseLocation && data.purchaseLocation.trim()) {
+    payload.purchaseLocation = data.purchaseLocation.trim();
+  }
+
   try {
-    const docRef = await addDoc(collection(db, 'users', uid, 'ingredients'), {
-      userId: uid,
-      name: data.name.trim(),
-      category: data.category.trim() || 'Outros',
-      packageQuantity: Math.max(0.0001, data.packageQuantity),
-      packageUnit: data.packageUnit,
-      packagePrice: Math.max(0, data.packagePrice),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const docRef = await addDoc(collection(db, 'users', uid, 'ingredients'), payload);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -120,6 +130,9 @@ export async function updateIngredient(
   data: Omit<Ingredient, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
 ): Promise<void> {
   const path = `users/${uid}/ingredients/${id}`;
+  const trimmedBrand = data.brand?.trim() ?? '';
+  const trimmedLocation = data.purchaseLocation?.trim() ?? '';
+
   try {
     await updateDoc(doc(db, 'users', uid, 'ingredients', id), {
       userId: uid,
@@ -128,6 +141,8 @@ export async function updateIngredient(
       packageQuantity: Math.max(0.0001, data.packageQuantity),
       packageUnit: data.packageUnit,
       packagePrice: Math.max(0, data.packagePrice),
+      brand: trimmedBrand ? trimmedBrand : deleteField(),
+      purchaseLocation: trimmedLocation ? trimmedLocation : deleteField(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -494,3 +509,145 @@ export async function deleteQuoteItem(uid: string, id: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+function normalizeFinancialDates(
+  granularity: FinancialEntry['granularity'],
+  monthKey: string,
+  entryDate: string,
+): { monthKey: string; entryDate: string } {
+  const validMonth = /^\d{4}-\d{2}$/.test(monthKey)
+    ? monthKey
+    : new Date().toISOString().slice(0, 7);
+
+  if (granularity === 'MONTHLY') {
+    return {
+      monthKey: validMonth,
+      entryDate: `${validMonth}-01`,
+    };
+  }
+
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(entryDate)
+    ? entryDate
+    : `${validMonth}-01`;
+
+  return {
+    monthKey: validDate.slice(0, 7),
+    entryDate: validDate,
+  };
+}
+
+export async function createFinancialEntry(
+  uid: string,
+  data: Omit<FinancialEntry, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = `users/${uid}/financial_entries`;
+  const { monthKey, entryDate } = normalizeFinancialDates(
+    data.granularity,
+    data.monthKey,
+    data.entryDate,
+  );
+
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    type: data.type,
+    granularity: data.granularity,
+    monthKey,
+    entryDate,
+    title: data.title.trim().slice(0, 120),
+    category: (data.category.trim() || 'Outros').slice(0, 60),
+    amount: Math.max(0.01, Number(data.amount) || 0.01),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (data.ingredientId && data.ingredientId.trim()) {
+    payload.ingredientId = data.ingredientId.trim();
+  }
+  if (typeof data.purchasedQuantity === 'number' && data.purchasedQuantity > 0) {
+    payload.purchasedQuantity = data.purchasedQuantity;
+  }
+  if (typeof data.packageQuantity === 'number' && data.packageQuantity > 0) {
+    payload.packageQuantity = data.packageQuantity;
+  }
+  if (data.packageUnit) {
+    payload.packageUnit = data.packageUnit;
+  }
+  if (data.brand && data.brand.trim()) {
+    payload.brand = data.brand.trim().slice(0, 100);
+  }
+  if (data.purchaseLocation && data.purchaseLocation.trim()) {
+    payload.purchaseLocation = data.purchaseLocation.trim().slice(0, 120);
+  }
+  if (data.notes && data.notes.trim()) {
+    payload.notes = data.notes.trim().slice(0, 500);
+  }
+
+  try {
+    const docRef = await addDoc(
+      collection(db, 'users', uid, 'financial_entries'),
+      payload,
+    );
+    return docRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFinancialEntry(
+  uid: string,
+  id: string,
+  data: Omit<FinancialEntry, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  const path = `users/${uid}/financial_entries/${id}`;
+  const { monthKey, entryDate } = normalizeFinancialDates(
+    data.granularity,
+    data.monthKey,
+    data.entryDate,
+  );
+
+  const trimmedIngredientId = data.ingredientId?.trim() ?? '';
+  const trimmedBrand = data.brand?.trim().slice(0, 100) ?? '';
+  const trimmedLocation = data.purchaseLocation?.trim().slice(0, 120) ?? '';
+  const trimmedNotes = data.notes?.trim().slice(0, 500) ?? '';
+
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    type: data.type,
+    granularity: data.granularity,
+    monthKey,
+    entryDate,
+    title: data.title.trim().slice(0, 120),
+    category: (data.category.trim() || 'Outros').slice(0, 60),
+    amount: Math.max(0.01, Number(data.amount) || 0.01),
+    ingredientId: trimmedIngredientId ? trimmedIngredientId : deleteField(),
+    purchasedQuantity:
+      typeof data.purchasedQuantity === 'number' && data.purchasedQuantity > 0
+        ? data.purchasedQuantity
+        : deleteField(),
+    packageQuantity:
+      typeof data.packageQuantity === 'number' && data.packageQuantity > 0
+        ? data.packageQuantity
+        : deleteField(),
+    packageUnit: data.packageUnit ? data.packageUnit : deleteField(),
+    brand: trimmedBrand ? trimmedBrand : deleteField(),
+    purchaseLocation: trimmedLocation ? trimmedLocation : deleteField(),
+    notes: trimmedNotes ? trimmedNotes : deleteField(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'financial_entries', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFinancialEntry(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/financial_entries/${id}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'financial_entries', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -6,11 +6,13 @@ import {
   LogOut,
   Package,
   Settings,
+  Wallet,
 } from 'lucide-react';
 import { useApp, type AppTab } from '../context/AppContext';
 
 const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: typeof Home }[] = [
   { id: 'dashboard', label: 'Início', shortLabel: 'Início', icon: Home },
+  { id: 'cashier', label: 'Caixa', shortLabel: 'Caixa', icon: Wallet },
   { id: 'recipes', label: 'Produtos e Receitas', shortLabel: 'Receitas', icon: BookOpen },
   { id: 'ingredients', label: 'Insumos', shortLabel: 'Insumos', icon: Package },
   { id: 'quotes', label: 'Orçamentos', shortLabel: 'Orçamentos', icon: FileText },
@@ -137,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Navegação mobile"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FBF8F3]/95 dark:bg-[#1E1613]/95 backdrop-blur border-t border-[#E7DDD0] dark:border-[#3A2C26] grid grid-cols-5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FBF8F3]/95 dark:bg-[#1E1613]/95 backdrop-blur border-t border-[#E7DDD0] dark:border-[#3A2C26] grid grid-cols-6"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
