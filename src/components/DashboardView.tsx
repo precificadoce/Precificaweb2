@@ -9,6 +9,7 @@ import {
   Plus,
   Wallet,
 } from 'lucide-react';
+import entremetImg from '../assets/images/raspberry_cacao_entremets_1796299476797.jpg';
 import { useApp } from '../context/AppContext';
 import {
   calculateRecipeCostBreakdown,
@@ -278,7 +279,7 @@ export function DashboardView() {
           </div>
           <div className="relative min-h-[200px] bg-[#2C1B14]">
             <img
-              src="/src/assets/images/raspberry_cacao_entremets_1796299476797.jpg"
+              src={entremetImg}
               alt="Entremet artesanal de chocolate e framboesa"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
