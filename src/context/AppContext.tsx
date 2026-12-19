@@ -16,6 +16,7 @@ import {
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -41,6 +42,9 @@ import type {
   QuoteItem,
   Recipe,
   RecipeItem,
+  StockMovement,
+  StockMovementSource,
+  StockMovementType,
   ThemeMode,
 } from '../types/models';
 
@@ -67,6 +71,7 @@ interface AppContextValue {
   quotes: Quote[];
   quoteItems: QuoteItem[];
   financialEntries: FinancialEntry[];
+  stockMovements: StockMovement[];
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   selectedRecipeId: string | null;
@@ -115,6 +120,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
   const [financialEntries, setFinancialEntries] = useState<FinancialEntry[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
 
   const [loadedFlags, setLoadedFlags] = useState({
     settings: false,
@@ -124,6 +130,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     quotes: false,
     quoteItems: false,
     financialEntries: false,
+    stockMovements: false,
   });
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -176,6 +183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setQuotes([]);
         setQuoteItems([]);
         setFinancialEntries([]);
+        setStockMovements([]);
         setLoadedFlags({
           settings: false,
           ingredients: false,
@@ -184,6 +192,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           quotes: false,
           quoteItems: false,
           financialEntries: false,
+          stockMovements: false,
         });
       }
     });
@@ -268,6 +277,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
               purchaseLocation:
                 typeof d.purchaseLocation === 'string' && d.purchaseLocation.trim()
                   ? d.purchaseLocation.trim()
+                  : undefined,
+              stockQuantity:
+                typeof d.stockQuantity === 'number' && Number.isFinite(d.stockQuantity)
+                  ? Math.max(0, d.stockQuantity)
+                  : undefined,
+              minStockAlert:
+                typeof d.minStockAlert === 'number' && Number.isFinite(d.minStockAlert)
+                  ? Math.max(0, d.minStockAlert)
                   : undefined,
               createdAt: (d.createdAt as Timestamp | undefined) ?? null,
               updatedAt: (d.updatedAt as Timestamp | undefined) ?? null,
@@ -516,6 +533,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
     );
 
+    const stockMovementsPath = `users/${uid}/stock_movements`;
+    const unsubStockMovements = onSnapshot(
+      query(
+        collection(db, 'users', uid, 'stock_movements'),
+        orderBy('createdAt', 'desc'),
+        limit(150),
+      ),
+      (snap) => {
+        setStockMovements(
+          snap.docs.map((docSnap) => {
+            const d = docSnap.data();
+            const movementType: StockMovementType =
+              d.movementType === 'OUT' ? 'OUT' : 'IN';
+            const source: StockMovementSource =
+              d.source === 'AI_PHOTO' ? 'AI_PHOTO' : 'MANUAL';
+            return {
+              id: docSnap.id,
+              userId: typeof d.userId === 'string' ? d.userId : uid,
+              ingredientId: String(d.ingredientId ?? ''),
+              ingredientName: String(d.ingredientName ?? ''),
+              movementType,
+              unitsCount: Number(d.unitsCount) || 0,
+              unitQuantity: Number(d.unitQuantity) || 0,
+              totalQuantity: Number(d.totalQuantity) || 0,
+              unit: normalizeUnit(d.unit),
+              source,
+              brand:
+                typeof d.brand === 'string' && d.brand.trim()
+                  ? d.brand.trim()
+                  : undefined,
+              notes:
+                typeof d.notes === 'string' && d.notes.trim()
+                  ? d.notes.trim()
+                  : undefined,
+              createdAt: (d.createdAt as Timestamp | undefined) ?? null,
+              updatedAt: (d.updatedAt as Timestamp | undefined) ?? null,
+            };
+          }),
+        );
+        setLoadedFlags((prev) => ({ ...prev, stockMovements: true }));
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, stockMovementsPath);
+        } catch (err) {
+          setAsyncError(err instanceof Error ? err : new Error(String(err)));
+        }
+      },
+    );
+
     return () => {
       unsubSettings();
       unsubIngredients();
@@ -524,6 +591,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       unsubQuotes();
       unsubQuoteItems();
       unsubFinancial();
+      unsubStockMovements();
     };
   }, [authReady, user]);
 
@@ -556,7 +624,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loadedFlags.recipeItems &&
       loadedFlags.quotes &&
       loadedFlags.quoteItems &&
-      loadedFlags.financialEntries
+      loadedFlags.financialEntries &&
+      loadedFlags.stockMovements
     );
   }, [user, loadedFlags]);
 
@@ -576,6 +645,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       quotes,
       quoteItems,
       financialEntries,
+      stockMovements,
       activeTab,
       setActiveTab,
       selectedRecipeId,
@@ -600,6 +670,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       quotes,
       quoteItems,
       financialEntries,
+      stockMovements,
       activeTab,
       selectedRecipeId,
       selectedQuoteId,

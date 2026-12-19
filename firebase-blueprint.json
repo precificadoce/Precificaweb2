@@ -54,6 +54,8 @@
         "packagePrice": { "type": "number" },
         "brand": { "type": "string", "maxLength": 100 },
         "purchaseLocation": { "type": "string", "maxLength": 120 },
+        "stockQuantity": { "type": "number" },
+        "minStockAlert": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -223,6 +225,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Registro imutável de entrada ou baixa de estoque de insumos.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "ingredientId": { "type": "string", "maxLength": 128 },
+        "ingredientName": { "type": "string", "maxLength": 120 },
+        "movementType": { "type": "string", "enum": ["IN", "OUT"] },
+        "unitsCount": { "type": "number" },
+        "unitQuantity": { "type": "number" },
+        "totalQuantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["g", "kg", "ml", "L", "un"] },
+        "source": { "type": "string", "enum": ["AI_PHOTO", "MANUAL"] },
+        "brand": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "ingredientId",
+        "ingredientName",
+        "movementType",
+        "unitsCount",
+        "unitQuantity",
+        "totalQuantity",
+        "unit",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -233,6 +268,10 @@
     "/users/{uid}/ingredients/{id}": {
       "schema": { "$ref": "#/entities/Ingredient" },
       "description": "Catálogo de insumos da confeitaria."
+    },
+    "/users/{uid}/stock_movements/{id}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Histórico imutável de entradas e baixas de estoque."
     },
     "/users/{uid}/recipes/{id}": {
       "schema": { "$ref": "#/entities/Recipe" },

@@ -27,6 +27,8 @@ export interface BusinessSettings {
 
 export type FinancialEntryType = 'INCOME' | 'EXPENSE';
 export type FinancialGranularity = 'DAILY' | 'MONTHLY';
+export type StockMovementType = 'IN' | 'OUT';
+export type StockMovementSource = 'AI_PHOTO' | 'MANUAL';
 
 export interface Ingredient {
   id: string;
@@ -38,8 +40,38 @@ export interface Ingredient {
   packagePrice: number;
   brand?: string;
   purchaseLocation?: string;
+  stockQuantity?: number;
+  minStockAlert?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface StockMovement {
+  id: string;
+  userId: string;
+  ingredientId: string;
+  ingredientName: string;
+  movementType: StockMovementType;
+  unitsCount: number;
+  unitQuantity: number;
+  totalQuantity: number;
+  unit: MeasurementUnit;
+  source: StockMovementSource;
+  brand?: string;
+  notes?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface StockAiIdentificationResult {
+  matchedIngredientId: string | null;
+  productName: string;
+  brand: string;
+  category: string;
+  packageQuantity: number;
+  packageUnit: MeasurementUnit;
+  unitsCount: number;
+  notes: string;
 }
 
 export interface FinancialEntry {

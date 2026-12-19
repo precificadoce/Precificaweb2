@@ -13,15 +13,19 @@ import type {
   BusinessSettings,
   FinancialEntry,
   Ingredient,
+  MeasurementUnit,
   Quote,
   QuoteItem,
   Recipe,
   RecipeItem,
+  StockMovement,
+  StockMovementSource,
+  StockMovementType,
 } from '../types/models';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firebaseErrors';
 import { removeGasSplit, saveGasSplit } from './gasSplitStorage';
-import { calculateGasCostPerMinute } from './pricing';
+import { calculateGasCostPerMinute, parseUnitInfo } from './pricing';
 
 function clamp(value: number, min: number, max: number): number {
   const num = Number.isFinite(value) ? value : min;
@@ -115,6 +119,12 @@ export async function createIngredient(
   if (data.purchaseLocation && data.purchaseLocation.trim()) {
     payload.purchaseLocation = data.purchaseLocation.trim();
   }
+  if (typeof data.stockQuantity === 'number' && Number.isFinite(data.stockQuantity)) {
+    payload.stockQuantity = Math.max(0, data.stockQuantity);
+  }
+  if (typeof data.minStockAlert === 'number' && Number.isFinite(data.minStockAlert)) {
+    payload.minStockAlert = Math.max(0, data.minStockAlert);
+  }
 
   try {
     const docRef = await addDoc(collection(db, 'users', uid, 'ingredients'), payload);
@@ -133,18 +143,28 @@ export async function updateIngredient(
   const trimmedBrand = data.brand?.trim() ?? '';
   const trimmedLocation = data.purchaseLocation?.trim() ?? '';
 
+  const payload: Record<string, unknown> = {
+    userId: uid,
+    name: data.name.trim(),
+    category: data.category.trim() || 'Outros',
+    packageQuantity: Math.max(0.0001, data.packageQuantity),
+    packageUnit: data.packageUnit,
+    packagePrice: Math.max(0, data.packagePrice),
+    brand: trimmedBrand ? trimmedBrand : deleteField(),
+    purchaseLocation: trimmedLocation ? trimmedLocation : deleteField(),
+    updatedAt: serverTimestamp(),
+  };
+
+  // Preserva stockQuantity e minStockAlert existentes caso não sejam informados explicitamente
+  if (typeof data.stockQuantity === 'number' && Number.isFinite(data.stockQuantity)) {
+    payload.stockQuantity = Math.max(0, data.stockQuantity);
+  }
+  if (typeof data.minStockAlert === 'number' && Number.isFinite(data.minStockAlert)) {
+    payload.minStockAlert = Math.max(0, data.minStockAlert);
+  }
+
   try {
-    await updateDoc(doc(db, 'users', uid, 'ingredients', id), {
-      userId: uid,
-      name: data.name.trim(),
-      category: data.category.trim() || 'Outros',
-      packageQuantity: Math.max(0.0001, data.packageQuantity),
-      packageUnit: data.packageUnit,
-      packagePrice: Math.max(0, data.packagePrice),
-      brand: trimmedBrand ? trimmedBrand : deleteField(),
-      purchaseLocation: trimmedLocation ? trimmedLocation : deleteField(),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'users', uid, 'ingredients', id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -650,4 +670,163 @@ export async function deleteFinancialEntry(uid: string, id: string): Promise<voi
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export function convertStockQuantity(
+  quantity: number,
+  fromUnit: MeasurementUnit,
+  toUnit: MeasurementUnit,
+): number {
+  const safeQty = Number.isFinite(quantity) ? quantity : 0;
+  if (fromUnit === toUnit) return safeQty;
+  const from = parseUnitInfo(fromUnit);
+  const to = parseUnitInfo(toUnit);
+  if (from.family === to.family) {
+    return safeQty * (from.factor / to.factor);
+  }
+  return safeQty;
+}
+
+export interface RecordStockMovementInput {
+  existingIngredient?: Ingredient | null;
+  productName: string;
+  category: string;
+  movementType: StockMovementType;
+  unitsCount: number;
+  unitQuantity: number;
+  unit: MeasurementUnit;
+  source: StockMovementSource;
+  brand?: string;
+  minStockAlert?: number;
+  notes?: string;
+}
+
+export async function recordStockMovement(
+  uid: string,
+  input: RecordStockMovementInput,
+): Promise<{ ingredientId: string; movementId: string; newStockQuantity: number }> {
+  const trimmedName = input.productName.trim().slice(0, 120);
+  const trimmedBrand = (input.brand ?? '').trim().slice(0, 80);
+  const trimmedNotes = (input.notes ?? '').trim().slice(0, 300);
+  const trimmedCategory = (input.category || 'Outros').trim() || 'Outros';
+
+  const unitsCount = Math.max(0.0001, Number(input.unitsCount) || 0);
+  const unitQuantity = Math.max(0.0001, Number(input.unitQuantity) || 0);
+  const totalQuantity = Number((unitsCount * unitQuantity).toFixed(4));
+
+  if (!trimmedName) {
+    throw new Error('Informe o nome do produto.');
+  }
+  if (totalQuantity <= 0) {
+    throw new Error('A quantidade total deve ser maior que zero.');
+  }
+  if (input.movementType === 'OUT' && !input.existingIngredient) {
+    throw new Error('Selecione um insumo existente do catálogo para dar baixa.');
+  }
+
+  const batch = writeBatch(db);
+  const movementRef = doc(collection(db, 'users', uid, 'stock_movements'));
+
+  let targetIngredientId: string;
+  let newStockQuantity: number;
+
+  if (input.existingIngredient) {
+    const ing = input.existingIngredient;
+    targetIngredientId = ing.id;
+    const ingRef = doc(db, 'users', uid, 'ingredients', ing.id);
+
+    const currentStock = Math.max(0, Number(ing.stockQuantity) || 0);
+    const delta = convertStockQuantity(totalQuantity, input.unit, ing.packageUnit);
+    newStockQuantity =
+      input.movementType === 'IN'
+        ? Number((currentStock + delta).toFixed(4))
+        : Number(Math.max(0, currentStock - delta).toFixed(4));
+
+    const ingUpdate: Record<string, unknown> = {
+      stockQuantity: newStockQuantity,
+      updatedAt: serverTimestamp(),
+    };
+    if (trimmedBrand) {
+      ingUpdate.brand = trimmedBrand;
+    }
+    if (
+      typeof input.minStockAlert === 'number' &&
+      Number.isFinite(input.minStockAlert)
+    ) {
+      ingUpdate.minStockAlert = Math.max(0, input.minStockAlert);
+    }
+
+    batch.update(ingRef, ingUpdate);
+  } else {
+    const newIngRef = doc(collection(db, 'users', uid, 'ingredients'));
+    targetIngredientId = newIngRef.id;
+    newStockQuantity = totalQuantity;
+
+    const newIngPayload: Record<string, unknown> = {
+      userId: uid,
+      name: trimmedName,
+      category: trimmedCategory,
+      packageQuantity: unitQuantity,
+      packageUnit: input.unit,
+      packagePrice: 0,
+      stockQuantity: totalQuantity,
+      minStockAlert:
+        typeof input.minStockAlert === 'number' && Number.isFinite(input.minStockAlert)
+          ? Math.max(0, input.minStockAlert)
+          : 0,
+      purchaseLocation: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (trimmedBrand) {
+      newIngPayload.brand = trimmedBrand;
+    }
+
+    batch.set(newIngRef, newIngPayload);
+  }
+
+  // Documento imutável estritamente conforme hasAll / hasOnly das regras do Firestore
+  const movementPayload: Record<string, unknown> = {
+    userId: uid,
+    ingredientId: targetIngredientId,
+    ingredientName: trimmedName,
+    movementType: input.movementType,
+    unitsCount,
+    unitQuantity,
+    totalQuantity,
+    unit: input.unit,
+    source: input.source,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (trimmedBrand) {
+    movementPayload.brand = trimmedBrand;
+  }
+  if (trimmedNotes) {
+    movementPayload.notes = trimmedNotes;
+  }
+
+  batch.set(movementRef, movementPayload);
+
+  try {
+    await batch.commit();
+    return {
+      ingredientId: targetIngredientId,
+      movementId: movementRef.id,
+      newStockQuantity,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/stock_movements`);
+  }
+}
+
+export async function deleteStockMovement(uid: string, movementId: string): Promise<void> {
+  const path = `users/${uid}/stock_movements/${movementId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'stock_movements', movementId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export type { StockMovement };
 

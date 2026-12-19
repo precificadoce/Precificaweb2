@@ -12,7 +12,13 @@ import {
   formatNumber,
   getIngredientReferenceCosts,
 } from '../lib/pricing';
-import type { Ingredient, MeasurementUnit } from '../types/models';
+import { isLowStock, StockPanel } from './StockPanel';
+import { StockMovementModal } from './StockMovementModal';
+import type {
+  Ingredient,
+  MeasurementUnit,
+  StockMovementType,
+} from '../types/models';
 
 const UNITS: { value: MeasurementUnit; label: string }[] = [
   { value: 'g', label: 'Gramas (g)' },
@@ -32,8 +38,13 @@ export function IngredientsView() {
     showToast,
   } = useApp();
 
+  const [activeSubView, setActiveSubView] = useState<'catalog' | 'stock'>('catalog');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+
+  const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [stockModalType, setStockModalType] = useState<StockMovementType>('IN');
+  const [stockModalIngredient, setStockModalIngredient] = useState<Ingredient | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
@@ -213,6 +224,20 @@ export function IngredientsView() {
     return map;
   }, [recipeItems]);
 
+  const lowStockCount = useMemo(
+    () => ingredients.filter(isLowStock).length,
+    [ingredients],
+  );
+
+  const openStockMovementModal = (
+    type: StockMovementType,
+    ingredient: Ingredient | null,
+  ) => {
+    setStockModalType(type);
+    setStockModalIngredient(ingredient);
+    setStockModalOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -222,21 +247,61 @@ export function IngredientsView() {
             Insumos e Embalagens
           </h1>
           <p className="text-sm text-[#6E5A50] dark:text-[#B9A69C]">
-            Cadastre o preço pago por embalagem para calcular automaticamente por kg, 100g, L, 100ml ou unidade.
+            {activeSubView === 'catalog'
+              ? 'Cadastre o preço pago por embalagem para calcular automaticamente por kg, 100g, L, 100ml ou unidade.'
+              : 'Controle entradas, baixas e alertas de estoque mínimo com leitura por foto ou lançamento manual.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#B91C4A] hover:bg-[#9B153C] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Novo insumo
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#F5EFE6] dark:bg-[#211815] border border-[#E7DDD0] dark:border-[#3A2C26]">
+            <button
+              type="button"
+              onClick={() => setActiveSubView('catalog')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                activeSubView === 'catalog'
+                  ? 'bg-white dark:bg-[#3A2C26] text-[#2C1B14] dark:text-[#F7F1EB]'
+                  : 'text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#2C1B14] dark:hover:text-[#F7F1EB]'
+              }`}
+            >
+              Catálogo
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubView('stock')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                activeSubView === 'stock'
+                  ? 'bg-white dark:bg-[#3A2C26] text-[#2C1B14] dark:text-[#F7F1EB]'
+                  : 'text-[#6E5A50] dark:text-[#B9A69C] hover:text-[#2C1B14] dark:hover:text-[#F7F1EB]'
+              }`}
+            >
+              Estoque
+              {lowStockCount > 0 && (
+                <span className="font-mono tabular-nums text-[11px] font-semibold text-[#B45309] dark:text-[#FBBF24]">
+                  ({lowStockCount})
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeSubView === 'catalog' && (
+            <button
+              type="button"
+              onClick={openNewModal}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#B91C4A] hover:bg-[#9B153C] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Novo insumo
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Busca e Filtros */}
+      {activeSubView === 'stock' ? (
+        <StockPanel onOpenMovementModal={openStockMovementModal} />
+      ) : (
+        <>
+          {/* Busca e Filtros */}
       <div className="space-y-3">
         <div className="relative max-w-md">
           <Search className="w-4 h-4 text-[#6E5A50] dark:text-[#B9A69C] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -329,6 +394,22 @@ export function IngredientsView() {
                           {ing.purchaseLocation && ` · ${ing.purchaseLocation}`}
                           {usedInCount > 0 &&
                             ` · Usado em ${usedInCount} ${usedInCount === 1 ? 'receita' : 'receitas'}`}
+                          {(ing.stockQuantity ?? 0) > 0 && (
+                            <>
+                              {' · '}
+                              <span
+                                className={
+                                  isLowStock(ing)
+                                    ? 'font-medium text-[#B45309] dark:text-[#FBBF24]'
+                                    : 'font-medium text-[#15803D] dark:text-[#4ADE80]'
+                                }
+                              >
+                                Estoque: {formatNumber(ing.stockQuantity ?? 0)}{' '}
+                                {ing.packageUnit}
+                                {isLowStock(ing) ? ' (baixo)' : ''}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 font-mono tabular-nums text-[#2C1B14] dark:text-[#F7F1EB]">
@@ -398,6 +479,8 @@ export function IngredientsView() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal Criar / Editar Insumo */}
       {isModalOpen && (
@@ -604,6 +687,13 @@ export function IngredientsView() {
           </div>
         </div>
       )}
+
+      <StockMovementModal
+        isOpen={stockModalOpen}
+        initialType={stockModalType}
+        initialIngredient={stockModalIngredient}
+        onClose={() => setStockModalOpen(false)}
+      />
     </div>
   );
 }
